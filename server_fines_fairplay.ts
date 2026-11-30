@@ -401,6 +401,85 @@ function extractFixtureSideCards(f: any, side: "home" | "away", tid?: string): {
   return { yc: 0, rc: 0 };
 }
 
+function detectMatchStakesAndTension(db: any, f: any, m: any, events: any[]) {
+  const ctx = m?.ctx || {};
+  const dv = (db?.derbies || []).find(
+    (d: any) => (d.a === f.home && d.b === f.away) || (d.a === f.away && d.b === f.home)
+  );
+  const derbyStr = String(ctx.derby || "");
+  const isDerby = Boolean(
+    ctx.isDerby ||
+      (dv && !dv.principled) ||
+      (derbyStr && !derbyStr.startsWith("нет") && !/принципиальн|спарринг/i.test(derbyStr))
+  );
+  const isRivalry = Boolean(
+    ctx.isRivalry || dv?.principled || /принципиальн/i.test(derbyStr)
+  );
+  const cupStage = String(f.cupStage || f.cupPath || "").toLowerCase();
+  const labelStr = String(f.label || "");
+  const isFinal = Boolean(
+    ctx.isFinal ||
+      f.comp === "supercup" ||
+      cupStage === "final" ||
+      cupStage === "superfinal" ||
+      cupStage === "rpl_final" ||
+      cupStage === "regions_final" ||
+      /финал|суперкубок/i.test(labelStr)
+  );
+  const isPlayoff = Boolean(
+    f.comp === "playoff_rpl_fnl" ||
+      (f.comp === "cup" && ["semi", "quarter", "rpl_playoff", "regions_playoff"].includes(cupStage)) ||
+      /полуфинал|1\/2|1\/4|стык|плей-офф/i.test(labelStr)
+  );
+  const hStanding = String(ctx.tableStandings?.home || "");
+  const aStanding = String(ctx.tableStandings?.away || "");
+  const topClashByTable =
+    /^[1-4]-е место/.test(hStanding) && /^[1-4]-е место/.test(aStanding);
+  const relegationClashByTable =
+    /^1[3-6]-е место/.test(hStanding) && /^1[3-6]-е место/.test(aStanding);
+  const isTopMatch = Boolean(
+    ctx.refereeCrew?.matchTier?.tier === "top" || topClashByTable || relegationClashByTable
+  );
+
+  let totalYc = 0;
+  let totalRc = 0;
+  let hasConflict = false;
+  let hasVarControversy = false;
+  for (const ev of events) {
+    if (!ev) continue;
+    if (ev.type === "yellow") totalYc++;
+    if (ev.type === "red") totalRc++;
+    const txt = String(ev.text || "");
+    if (/драк|стычк|потасовк|скандал|удар\s+в\s+лиц|оскорб/i.test(txt)) {
+      hasConflict = true;
+    }
+    if (ev.type === "ref_error" || (ev.type === "var" && /отмен|скандал|спорн|недоволь/i.test(txt))) {
+      hasVarControversy = true;
+    }
+  }
+  const stHome = extractFixtureSideCards(f, "home", f.home);
+  const stAway = extractFixtureSideCards(f, "away", f.away);
+  totalYc = Math.max(totalYc, stHome.yc + stAway.yc);
+  totalRc = Math.max(totalRc, stHome.rc + stAway.rc);
+
+  const isImportantOrPrincipled = isDerby || isRivalry || isFinal || isPlayoff || isTopMatch;
+  const isHeatedMatch =
+    hasConflict ||
+    totalYc + totalRc * 2 >= 7 ||
+    (totalRc >= 1 && totalYc + totalRc * 2 >= 4) ||
+    hasVarControversy;
+
+  return {
+    isDerby,
+    isRivalry,
+    isFinal,
+    isPlayoff,
+    isTopMatch,
+    isImportantOrPrincipled,
+    isHeatedMatch,
+  };
+}
+
 export function processMatchFinesAndFairPlay(ctx: FinesFairPlayContext, f: any, m: any) {
   if (!f || !m || f.comp === "friendly_match" || f.comp === "intra" || f.comp === "national" || f.comp === "national_u21") return;
   const db = ctx.getDb();
@@ -410,7 +489,7 @@ export function processMatchFinesAndFairPlay(ctx: FinesFairPlayContext, f: any, 
 
   const events = Array.isArray(m.events) ? m.events : [];
   const matchLabel = `${ctx.tn(f.home)} — ${ctx.tn(f.away)}`;
-  const isDerby = !!(m.ctx?.derby && !String(m.ctx.derby).startsWith("нет"));
+  const stakes = detectMatchStakesAndTension(db, f, m, events);
 
   for (const side of ["home", "away"] as const) {
     const tid = f[side];
@@ -420,12 +499,32 @@ export function processMatchFinesAndFairPlay(ctx: FinesFairPlayContext, f: any, 
 
     let yc = 0;
     let rc = 0;
-    let staffCard = 0;
+    let staffYc = 0;
+    let staffRc = 0;
+    let staffTexts: string[] = [];
+    let explicitPyro = false;
+    let explicitBehavior = false;
 
     for (const ev of events) {
+      if (!ev) continue;
+      const evTxt = String(ev.text || "");
+      const belongsToSide = ev.team === side || (ev.team === "none" && side === "home");
+      if ((ev.type === "incident" || ev.type === "crowd") && belongsToSide) {
+        if (/скандир|оскорбительн|брос[а-яё]*\s+(?:на поле|предмет|бутылк)|беспоряд|выбеж[а-яё]*\s+болельщ|прорыв/i.test(evTxt)) {
+          explicitBehavior = true;
+        } else if (/пиротехн|файер|фаер|дымов|задымл|петард/i.test(evTxt)) {
+          explicitPyro = true;
+        }
+      }
       if (ev.team !== side) continue;
       if (ev.person) {
-        if (ev.type === "yellow" || ev.type === "red") staffCard++;
+        if (ev.type === "red") {
+          staffRc++;
+          staffTexts.push(evTxt);
+        } else if (ev.type === "yellow") {
+          staffYc++;
+          staffTexts.push(evTxt);
+        }
         continue;
       }
       if (ev.type === "yellow") yc++;
@@ -437,7 +536,8 @@ export function processMatchFinesAndFairPlay(ctx: FinesFairPlayContext, f: any, 
     if (yc === 0 && stCards.yc > 0) yc = stCards.yc;
     if (rc === 0 && stCards.rc > 0) rc = stCards.rc;
 
-    if (yc >= 5 || rc >= 2) {
+    // 1. Mass team indiscipline (strict РФС protocol threshold: 6+ YC, 2+ RC, or 5+ YC with RC)
+    if (yc >= 6 || rc >= 2 || (yc >= 5 && rc >= 1)) {
       issueClubFine(ctx, {
         teamId: tid,
         category: "team_discipline",
@@ -452,13 +552,22 @@ export function processMatchFinesAndFairPlay(ctx: FinesFairPlayContext, f: any, 
       });
     }
 
-    if (staffCard > 0) {
+    // 2. Coach / staff expulsion or serious touchline misconduct
+    const combinedStaffTxt = staffTexts.join(" ");
+    const seriousStaffMisconduct =
+      staffRc > 0 ||
+      staffYc >= 2 ||
+      (staffYc === 1 &&
+        (stakes.isImportantOrPrincipled ||
+          stakes.isHeatedMatch ||
+          /оскорб|скандал|выбеж|груб|выход\s+на\s+поле|брос/i.test(combinedStaffTxt)));
+    if (seriousStaffMisconduct) {
       issueClubFine(ctx, {
         teamId: tid,
         category: "staff_conduct",
-        amount: roundMoney100(900 * sf),
-        fairPlayPenalty: 5,
-        reason: `Недисциплинированное поведение представителя тренерского штаба в матче «${matchLabel}»`,
+        amount: roundMoney100((staffRc > 0 ? 1200 : 800) * sf),
+        fairPlayPenalty: staffRc > 0 ? 6 : 4,
+        reason: `${staffRc > 0 ? "Удаление и конфликт с участием" : "Недисциплинированное поведение"} представителя тренерского штаба в матче «${matchLabel}»`,
         article: "ст. 90 ДР РФС",
         fixtureId: f.id,
         matchLabel,
@@ -467,28 +576,21 @@ export function processMatchFinesAndFairPlay(ctx: FinesFairPlayContext, f: any, 
       });
     }
 
-    // Realistic supporter / stadium incidents (weighted by derby & away travel fan presence)
-    const awayLog = db.awayLogistics?.[`${f.id}:${tid}`];
-    const hasFanTrip = side === "away" && awayLog?.selection?.delegation === "fan_support";
-    const hVal = stableHash(`${f.id}:${tid}:${f.date || ""}`) % 100;
-
-    const pyroChance = isDerby ? 24 : hasFanTrip ? 18 : 10;
-    const chantChance = isDerby ? 12 : 5;
-
-    if (hVal < chantChance) {
+    // 3. Supporter incidents: explicit match events OR rare high-stakes incidents in important/principled games only
+    if (explicitBehavior) {
       issueClubFine(ctx, {
         teamId: tid,
         category: "fans_behavior",
         amount: roundMoney100(2200 * sf),
         fairPlayPenalty: 9,
-        reason: `Скандирования и бросание предметов болельщиками ${side === "away" ? "гостевого сектора" : "трибун"} на матче «${matchLabel}»`,
+        reason: `Скандирования и беспорядки на трибунах (${side === "away" ? "гостевой сектор" : "сектор хозяев"}) в матче «${matchLabel}»`,
         article: "ст. 112 ДР РФС",
         fixtureId: f.id,
         matchLabel,
         issuedBy: "auto_match",
         notifyTg: true,
       });
-    } else if (hVal < chantChance + pyroChance) {
+    } else if (explicitPyro) {
       issueClubFine(ctx, {
         teamId: tid,
         category: "fans_pyro",
@@ -501,6 +603,56 @@ export function processMatchFinesAndFairPlay(ctx: FinesFairPlayContext, f: any, 
         issuedBy: "auto_match",
         notifyTg: true,
       });
+    } else if (stakes.isImportantOrPrincipled) {
+      // Lower/amateur comps only trigger stadium fines if it is a heated derby/final
+      const allowInLeague = sf >= 1 || ((stakes.isDerby || stakes.isFinal) && stakes.isHeatedMatch);
+      if (allowInLeague) {
+        const awayLog = db.awayLogistics?.[`${f.id}:${tid}`];
+        const hasFanTrip = side === "away" && awayLog?.selection?.delegation === "fan_support";
+        const fanBoost = hasFanTrip ? 3 : 0;
+        const hVal = stableHash(`${f.id}:${tid}:${f.date || ""}`) % 100;
+
+        let pyroChance = 0;
+        let chantChance = 0;
+        if (stakes.isDerby) {
+          pyroChance = (stakes.isHeatedMatch ? 12 : 7) + fanBoost;
+          chantChance = stakes.isHeatedMatch ? 5 : 2;
+        } else if (stakes.isFinal || stakes.isRivalry) {
+          pyroChance = (stakes.isHeatedMatch ? 8 : 4) + (hasFanTrip ? 2 : 0);
+          chantChance = stakes.isHeatedMatch ? 3 : 1;
+        } else if (stakes.isPlayoff || stakes.isTopMatch) {
+          pyroChance = (stakes.isHeatedMatch ? 6 : 2) + (hasFanTrip && stakes.isHeatedMatch ? 2 : 0);
+          chantChance = stakes.isHeatedMatch ? 2 : 0;
+        }
+
+        if (hVal < chantChance) {
+          issueClubFine(ctx, {
+            teamId: tid,
+            category: "fans_behavior",
+            amount: roundMoney100(2200 * sf),
+            fairPlayPenalty: 9,
+            reason: `Скандирования и бросание предметов болельщиками ${side === "away" ? "гостевого сектора" : "трибун"} в принципиальном матче «${matchLabel}»`,
+            article: "ст. 112 ДР РФС",
+            fixtureId: f.id,
+            matchLabel,
+            issuedBy: "auto_match",
+            notifyTg: true,
+          });
+        } else if (hVal < chantChance + pyroChance) {
+          issueClubFine(ctx, {
+            teamId: tid,
+            category: "fans_pyro",
+            amount: roundMoney100(900 * sf),
+            fairPlayPenalty: 5,
+            reason: `Использование пиротехники и файеров болельщиками в принципиальном матче «${matchLabel}»`,
+            article: "ст. 114 ДР РФС",
+            fixtureId: f.id,
+            matchLabel,
+            issuedBy: "auto_match",
+            notifyTg: true,
+          });
+        }
+      }
     }
   }
 }
