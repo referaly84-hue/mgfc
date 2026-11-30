@@ -149,6 +149,10 @@ import {
   type ChannelRuleKey,
   type ChannelsServerContext,
 } from "./server_channels.ts";
+import {
+  createMatchTvController,
+  type MatchTvShowContext,
+} from "./server_matchtv_show.ts";
 
 // src/logos.ts
 var OFFICIAL_SERVER_LOGOS = {
@@ -18313,6 +18317,7 @@ function splitTgText(raw: string, maxLen = 3900): string[] {
   return chunks.filter(Boolean);
 }
 var channelsCtrl: ReturnType<typeof createChannelsController> | null = null;
+var matchTvCtrl: ReturnType<typeof createMatchTvController> | null = null;
 function tgComp(comp: string, text: string, opts?: { ruleKey?: ChannelRuleKey; extraComps?: string[]; kind?: string }) {
   if (process.env.NODE_ENV === "test" || !text) return;
   if (channelsCtrl) {
@@ -21797,6 +21802,7 @@ app.get("/api/state", (req, res) => {
       warmupStep: db.liveDraw?.warmupStep || 0,
       startedAt: db.liveDraw?.startedAt || null
     },
+    matchTvLive: matchTvCtrl ? matchTvCtrl.getLiveStateSummary() : { active: false, hasEpisode: false },
     regulations: getSeasonRegulations(S())
   });
 });
@@ -34383,10 +34389,65 @@ function getChannelsCtx(): ChannelsServerContext {
     ruDateStr,
     splitTgText,
     rootDir: __dirname,
+    onDailyMidnightExtra: async (dateStr: string) => {
+      if (matchTvCtrl) await matchTvCtrl.runDaily0001Show(dateStr, false);
+    },
+    buildNightlyShowPackage: async (dateStr?: string) => {
+      if (!matchTvCtrl) throw new Error("Match TV controller not ready");
+      return await matchTvCtrl.buildTelegramPreviewPackage(dateStr);
+    },
   };
 }
 channelsCtrl = createChannelsController(getChannelsCtx());
 channelsCtrl.registerRoutes(app);
+function getMatchTvCtx(): MatchTvShowContext {
+  return {
+    getDb: () => db,
+    save,
+    S,
+    admin,
+    fail,
+    uid,
+    esc,
+    tn,
+    team,
+    pubTeam,
+    compName,
+    roundLabel,
+    seasonFx,
+    table,
+    getMatch,
+    player,
+    rosterOf,
+    getCoachForTeam,
+    ensureNationalTeam,
+    enrichNationalBreak,
+    nowMskParts,
+    ruDateStr,
+    hasLlmKeys: () => provList().length > 0,
+    llmJSON: (sys, user, opts) => llmJSON(sys, user, opts),
+    runWithAiCtx: (cap, fn) => aiCtx.run({ ai: true, calls: 0, cap }, fn),
+    renderSvgToPngBuffer: (svg, width) => channelsCtrl!.renderSvgToPngBuffer(svg, width),
+    isTelegramNightlyShowEnabled: () => {
+      const cfg = channelsCtrl?.getChannelSpecs()?.matchtv;
+      const creds = channelsCtrl?.resolveChannelCredentials("matchtv");
+      return Boolean(cfg?.enabled && cfg?.rules?.nightlyShow0001 !== false && creds?.token && creds?.chatId);
+    },
+    deliverShowToTelegram: async (payload) => {
+      if (!channelsCtrl) return false;
+      const res = await channelsCtrl.deliverNowToChannel("matchtv", {
+        comp: "matchtv",
+        kind: payload.kind,
+        text: payload.textHtml,
+        photoBuffer: payload.posterBuffer,
+        caption: payload.captionHtml,
+      });
+      return !!res.ok;
+    },
+  };
+}
+matchTvCtrl = createMatchTvController(getMatchTvCtx());
+matchTvCtrl.registerRoutes(app);
 async function startServer() {
   const isProd = process.env.NODE_ENV === "production";
   const distDir = path3.join(__dirname, "dist");

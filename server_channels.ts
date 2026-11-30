@@ -127,6 +127,7 @@ export type ChannelId = "matchtv" | "rpl" | "fnl" | "cup" | "national" | "person
 
 export type ChannelRuleKey =
   | "schedule0001"
+  | "nightlyShow0001"
   | "teamOfRound"
   | "teamOfMonth"
   | "standingsAfterTour"
@@ -137,6 +138,7 @@ export type ChannelRuleKey =
 
 export type ChannelPublishKind =
   | "schedule"
+  | "nightly_show"
   | "team_round"
   | "team_month"
   | "standings"
@@ -145,6 +147,7 @@ export type ChannelPublishKind =
 
 export interface ChannelRules {
   schedule0001?: boolean;
+  nightlyShow0001?: boolean;
   teamOfRound?: boolean;
   teamOfMonth?: boolean;
   standingsAfterTour?: boolean;
@@ -218,6 +221,14 @@ export interface ChannelsServerContext {
   ruDateStr: (dateStr: string) => string;
   splitTgText: (text: string, maxLen?: number) => string[];
   rootDir: string;
+  onDailyMidnightExtra?: (dateStr: string) => Promise<void>;
+  buildNightlyShowPackage?: (dateStr?: string) => Promise<{
+    title: string;
+    subtitle: string;
+    text: string;
+    caption: string;
+    photoBuffer: Buffer;
+  }>;
 }
 
 export const CHANNEL_ORDER: ChannelId[] = [
@@ -242,6 +253,7 @@ const DEFAULT_CHANNEL_SPECS: Record<ChannelId, Omit<ChannelConfig, "chatId">> = 
     enabled: true,
     rules: {
       schedule0001: true,
+      nightlyShow0001: true,
       teamOfRound: true,
       teamOfMonth: true,
       standingsAfterTour: true,
@@ -1575,6 +1587,20 @@ export function createChannelsController(ctx: ChannelsServerContext) {
       return { title: `Сборная месяца · ${mLabel}`, subtitle: COMP_META[targetComp]?.short || targetComp, text: htmlText, caption: htmlText, photoBuffer: buffer, svg, ruleKey: "teamOfMonth", comp: targetComp };
     }
 
+    if (params.kind === "nightly_show" && ctx.buildNightlyShowPackage) {
+      const sp = await ctx.buildNightlyShowPackage(dateStr);
+      return {
+        title: sp.title,
+        subtitle: sp.subtitle,
+        text: sp.text,
+        caption: sp.caption,
+        photoBuffer: sp.photoBuffer,
+        svg: "",
+        ruleKey: "nightlyShow0001",
+        comp: "matchtv",
+      };
+    }
+
     // national_extended | national_final
     const teamType: "main" | "u21" = params.teamType === "u21" ? "u21" : "main";
     const nt = ctx.ensureNationalTeam(teamType);
@@ -1646,6 +1672,11 @@ export function createChannelsController(ctx: ChannelsServerContext) {
     try {
       for (const comp of DAILY_COMPS) {
         await dispatchMidnightForComp(comp, dateStr, false);
+      }
+      if (ctx.onDailyMidnightExtra) {
+        await ctx.onDailyMidnightExtra(dateStr).catch((e: any) => {
+          console.warn("[Channels 00:01 MatchTV show]:", e?.message || e);
+        });
       }
     } finally {
       midnightTickLock = false;
@@ -2083,13 +2114,18 @@ export function createChannelsController(ctx: ChannelsServerContext) {
         summary.push(await dispatchMidnightForComp(c, dateStr, force));
       }
       const totalMatches = summary.reduce((s, x) => s + x.matches, 0);
+      let tvShowTriggered = false;
+      if (!req.body?.comp && ctx.onDailyMidnightExtra) {
+        await ctx.onDailyMidnightExtra(dateStr).then(() => { tvShowTriggered = true; }).catch(() => {});
+      }
       res.json({
         ok: 1,
         dateStr,
         summary,
+        tvShowTriggered,
         message: totalMatches > 0
-          ? `Рассылка 00:01 выполнена для ${totalMatches} матчей (${ctx.ruDateStr(dateStr)})`
-          : `На ${ctx.ruDateStr(dateStr)} матчей РПЛ, ФНЛ, Кубка и Сборной не найдено`,
+          ? `Рассылка 00:01 выполнена для ${totalMatches} матчей (${ctx.ruDateStr(dateStr)})${tvShowTriggered ? " + ночное шоу Матч ТВ" : ""}`
+          : `На ${ctx.ruDateStr(dateStr)} матчей не найдено${tvShowTriggered ? ", ночное шоу Матч ТВ запущено" : ""}`,
       });
     });
 
@@ -2114,5 +2150,6 @@ export function createChannelsController(ctx: ChannelsServerContext) {
     getChannelSpecs,
     resolveChannelCredentials,
     collectDailyItemsForComp,
+    renderSvgToPngBuffer,
   };
 }

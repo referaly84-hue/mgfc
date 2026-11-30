@@ -9,7 +9,7 @@ declare global {
 }
 
 type ChannelId = "matchtv" | "rpl" | "fnl" | "cup" | "national" | "personal_bot";
-type PreviewKind = "schedule" | "team_round" | "team_month" | "standings" | "national_extended" | "national_final";
+type PreviewKind = "schedule" | "nightly_show" | "team_round" | "team_month" | "standings" | "national_extended" | "national_final";
 
 interface ChannelsUiState {
   selectedChannel: ChannelId;
@@ -47,6 +47,7 @@ const CH_STATE: ChannelsUiState = {
 
 const RULE_LABELS: Array<{ key: string; title: string; desc: string; forChannels?: ChannelId[] }> = [
   { key: "schedule0001", title: "Расписание тура в 00:01 МСК", desc: "Карточка с временем матчей на день" },
+  { key: "nightlyShow0001", title: "Телепрограмма в 00:01 МСК (10–15 мин)", desc: "Ежедневный студийный разбор экспертов (~100 реплик, ставки, анализ) в Матч ТВ", forChannels: ["matchtv"] },
   { key: "teamOfRound", title: "Сборная тура", desc: "Тактическое поле 4-3-3 + MVP и тренер сразу после тура", forChannels: ["matchtv", "rpl", "fnl", "cup", "personal_bot"] },
   { key: "teamOfMonth", title: "Сборная месяца", desc: "Итоги календарного месяца автоматически", forChannels: ["matchtv", "rpl", "fnl", "cup", "personal_bot"] },
   { key: "standingsAfterTour", title: "Турнирная таблица после тура", desc: "Обновлённая таблица сразу по окончании тура", forChannels: ["matchtv", "rpl", "fnl", "cup", "personal_bot"] },
@@ -58,6 +59,7 @@ const RULE_LABELS: Array<{ key: string; title: string; desc: string; forChannels
 
 const KIND_LABELS: Array<{ id: PreviewKind; label: string; comps?: string[] }> = [
   { id: "schedule", label: "Расписание дня / тура" },
+  { id: "nightly_show", label: "Ночное шоу 00:01 (Матч ТВ)" },
   { id: "team_round", label: "Сборная тура", comps: ["rpl", "fnl", "cup"] },
   { id: "team_month", label: "Сборная месяца", comps: ["rpl", "fnl", "cup"] },
   { id: "standings", label: "Турнирная таблица", comps: ["rpl", "fnl", "cup"] },

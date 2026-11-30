@@ -3021,9 +3021,11 @@ function drawChrome() {
   if (isAdmin || isDrawLive) {
     links.push(['#/draw', isDrawLive ? '🔴 Жеребьёвка LIVE' : '🎲 Жеребьёвка']);
   }
+  const isTvLive = !!(S.st?.matchTvLive?.active);
   links.push(
     ['#/leaders', 'Статистика'],
     ['#/predictions', 'Прогноз на тур'],
+    ['#/tv', isTvLive ? '🔴 Матч ТВ LIVE' : '📺 Матч ТВ'],
     ['#/national', 'Сборная']
   );
   if (S.me?.role === 'admin') links.push(['#/weather', '🌤️ Погода']);
@@ -3031,7 +3033,7 @@ function drawChrome() {
   if (S.me?.role === 'admin') links.push(['#/club', 'Клуб'], ['#/admin', 'Админка']);
   const cur = location.hash || '#/';
   $('#nav').innerHTML = links.map(([h, t]) => {
-    const isLive = h === '#/draw' && isDrawLive;
+    const isLive = (h === '#/draw' && isDrawLive) || (h === '#/tv' && isTvLive);
     const activeClass = cur.split('/')[1] === h.split('/')[1] && (h !== '#/' || cur === '#/' || cur === '#') ? 'on' : '';
     const liveStyle = isLive ? 'style="color:#fef08a;font-weight:700;background:rgba(239,68,68,0.25);border:1px solid rgba(239,68,68,0.5)"' : '';
     return `<a href="${h}" class="${activeClass}" ${liveStyle}>${t}</a>`;
@@ -3130,7 +3132,7 @@ function route() {
       app.innerHTML = '<div class="panel"><div class="empty">Загрузка…</div></div>';
     }
   }, 90);
-  const R = { '': pgHome, undefined: pgHome, table: pgTable, fixtures: pgFixtures, match: pgMatch, draw: pgDraw, leaders: pgLeaders, predictions: async (app) => (await ensureExt()).renderPredictionsPage(app), national: pgNational, weather: (app, a, b) => { if (S.me?.role !== 'admin') { location.hash = '#/'; return pgHome(app); } return pgWeather(app, a, b); }, regulations: pgHome, club: pgClub, admin: pgAdmin, login: pgLogin, team: pgTeamStats };
+  const R = { '': pgHome, undefined: pgHome, table: pgTable, fixtures: pgFixtures, match: pgMatch, draw: pgDraw, leaders: pgLeaders, predictions: async (app) => (await ensureExt()).renderPredictionsPage(app), tv: async (app) => (await ensureMatchTv()).renderMatchTvPage(app), national: pgNational, weather: (app, a, b) => { if (S.me?.role !== 'admin') { location.hash = '#/'; return pgHome(app); } return pgWeather(app, a, b); }, regulations: pgHome, club: pgClub, admin: pgAdmin, login: pgLogin, team: pgTeamStats };
   Promise.resolve((R[page] || pgHome)(app, a, b)).catch(x => {
     if (rSeq === ROUTE_SEQ && app && app.isConnected) {
       app.innerHTML = `<div class="panel warn">${e(x.message)}</div>`;
@@ -3662,8 +3664,24 @@ async function pgHome(app) {
       : `Таблица · ${compName(resolvedTableComp)}`;
   const tableLogoUrl = compLogo(resolvedTableComp) || '/logos/leagues/rpl.svg';
 
+  const mtv = S.st?.matchTvLive || {};
+  const mtvBannerHtml = `<div class="panel" style="background:linear-gradient(135deg,#0d1526 0%,#260c15 100%);color:#f8fafc;border-color:#26344d;margin-bottom:14px">
+    <div class="row sp" style="gap:12px;flex-wrap:wrap">
+      <div>
+        <div class="row" style="gap:8px;margin-bottom:4px">
+          ${mtv.active ? '<span class="tag live">🔴 В ЭФИРЕ МАТЧ ТВ</span>' : '<span class="tag" style="background:#1e293b;color:#fde047;border-color:#334155">📺 МАТЧ ТВ · 00:01 МСК</span>'}
+          ${mtv.hasEpisode ? `<span class="small" style="color:#cbd5e1">Выпуск №${e(mtv.episodeNumber)} · ${e(mtv.replicaCount || 100)} реплик · ${Math.floor(Number(mtv.durationSec || 720) / 60)} мин</span>` : '<span class="small" style="color:#cbd5e1">Ежедневная студия (10–15 мин)</span>'}
+        </div>
+        <div style="font:700 16px Unbounded,sans-serif;color:#fff">${e(mtv.title || '«Ночной разбор» на Матч ТВ — каждый день в 00:01 МСК')}</div>
+        <div class="small" style="color:#cbd5e1;margin-top:3px">${mtv.active && mtv.currentSpeaker ? `Сейчас в студии говорит: <b>${e(mtv.currentSpeaker)}</b> (${e(mtv.currentActTitle || '')})` : 'Российские эксперты разбирают матчи РПЛ, ФНЛ и Кубка, игроков, трансферы и делают ставки.'}</div>
+      </div>
+      <a href="#/tv" class="btn" style="background:#dc2626;color:#fff;white-space:nowrap">${mtv.active ? 'Смотреть прямой эфир →' : 'Открыть программу →'}</a>
+    </div>
+  </div>`;
+
   app.innerHTML = `<h1>Сезон ${e(S.st?.season || '2026/27')}</h1>
 
+  ${mtvBannerHtml}
   ${live.length ? `<div class="panel"><h3><span class="live-dot"></span>Сейчас идут</h3>${live.map(f => fxRow(f, true)).join('')}</div>` : ''}
   <div class="grid g2">
     <div>
@@ -23815,6 +23833,18 @@ function ensureChannels() {
     const check = () => {
       if (window.__RPL_CHANNELS__) return resolve(window.__RPL_CHANNELS__);
       if (Date.now() - started > 10000) return reject(new Error('Модуль каналов не загрузился'));
+      setTimeout(check, 20);
+    };
+    check();
+  });
+}
+function ensureMatchTv() {
+  if (window.__RPL_MATCHTV__) return Promise.resolve(window.__RPL_MATCHTV__);
+  return new Promise((resolve, reject) => {
+    const started = Date.now();
+    const check = () => {
+      if (window.__RPL_MATCHTV__) return resolve(window.__RPL_MATCHTV__);
+      if (Date.now() - started > 10000) return reject(new Error('Модуль телепрограммы Матч ТВ не загрузился'));
       setTimeout(check, 20);
     };
     check();
