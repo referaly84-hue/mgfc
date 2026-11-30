@@ -16,6 +16,7 @@ export interface AwayLogisticsServerContext {
   fail: (res: Response, msg: string, code?: number) => void;
   uid: () => string;
   compName: (id: string) => string;
+  isClubOwned?: (tid: string) => boolean;
 }
 
 export const AWAY_LOGISTICS_LOCK_BEFORE_MS = 60 * 60 * 1000;
@@ -1226,6 +1227,22 @@ export function getAwayLogisticsMatchImpact(
     };
   }
 
+  // Unowned (AI-managed) clubs are exempt from human missed-logistics penalties
+  if (typeof ctx.isClubOwned === "function" && !ctx.isClubOwned(tid)) {
+    return {
+      isAwayTravel: true,
+      organized: true,
+      distKm: geo.distKm,
+      destCity: geo.destCity,
+      energyDelta: 0,
+      powerMod: 0,
+      homeEdgeMitigation: 0,
+      readinessScore: 86,
+      summaryLine: "Штатный выезд клуба (под управлением ИИ)",
+      promptSummary: "",
+    };
+  }
+
   // Unorganized away trip -> emergency last-minute travel penalty scaled by distance!
   const unorgEnergy = geo.distKm < 70 ? -2 : geo.distKm < 450 ? -5 : geo.distKm < 1400 ? -8 : -10;
   const unorgPower = geo.distKm < 70 ? -0.05 : geo.distKm < 450 ? -0.18 : geo.distKm < 1400 ? -0.32 : -0.45;
@@ -1262,7 +1279,9 @@ export function getClubAwayFixturesSummary(ctx: AwayLogisticsServerContext, tid:
       const tdKey = compRaw === "cup"
         ? ((f.cupPath === "rpl_group" || f.cupPath === "rpl_playoff" || f.cupPath === "superfinal" || compStageLow === "superfinal" || compStageLow.startsWith("rpl_") || compLblLow.includes("путь рпл") || compLblLow.includes("пути рпл") || (!f.cupPath && !f.cupStage && Number(f.round) >= 1 && Number(f.round) <= 6)) ? "cup_rpl" : "cup_regions")
         : (compRaw === "playoff_rpl_fnl" ? "playoff" : compRaw);
+      const clubOwned = typeof ctx.isClubOwned === "function" ? ctx.isClubOwned(tid) : true;
       const tdForComp =
+        clubOwned &&
         db.settings?.techDefeat === true &&
         compRaw !== "friendly_match" &&
         (!Array.isArray(db.settings?.techDefeatComps) ||
@@ -1273,12 +1292,13 @@ export function getClubAwayFixturesSummary(ctx: AwayLogisticsServerContext, tid:
         fixtureId: f.id,
         role: geo.role,
         organized: !!(rec && rec.confirmedAt),
+        aiManaged: !clubOwned,
         distKm: geo.distKm,
         destCity: geo.destCity,
         destStadium: geo.destStadium,
         oppName: ctx.tn(oppId),
-        readinessScore: rec?.readinessScore ?? (geo.distKm < 70 ? 64 : 46),
-        summaryLine: rec?.summaryLine || (tdForComp ? "Выезд не организован — неявка, ТН 0:3 и штраф КДК" : "Выезд не организован (для этой лиги Авто-ТН выключен)"),
+        readinessScore: rec?.readinessScore ?? (!clubOwned ? 86 : (geo.distKm < 70 ? 64 : 46)),
+        summaryLine: rec?.summaryLine || (!clubOwned ? "Выезд обеспечивает ИИ (клуб без владельца — без ТП)" : (tdForComp ? "Выезд не организован — неявка, ТН 0:3 и штраф КДК" : "Выезд не организован (для этой лиги Авто-ТН выключен)")),
         hasUnresolvedIncident: !!(rec?.incident && !rec.incident.resolved),
         hasRealSchedule: lockInfo.kickoffAt !== null,
         logisticsLockAt: lockInfo.lockAt,
@@ -1287,11 +1307,12 @@ export function getClubAwayFixturesSummary(ctx: AwayLogisticsServerContext, tid:
     })
     .filter(Boolean);
 
+  const clubOwned = typeof ctx.isClubOwned === "function" ? ctx.isClubOwned(tid) : true;
   const byFixtureId: Record<string, any> = {};
   let unplannedCount = 0;
   for (const item of upcomingAway as any[]) {
     byFixtureId[item.fixtureId] = item;
-    if (!item.organized) unplannedCount++;
+    if (clubOwned && !item.organized) unplannedCount++;
   }
   return { unplannedCount, byFixtureId };
 }

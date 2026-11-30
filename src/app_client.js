@@ -5471,10 +5471,12 @@ function paintMatch() {
       const coachData = M.coaches?.[s];
       const coachInfo = coachData?.coach;
 
+      const isAiClubLineup = !!(sideLineup.aiGenerated || sideLineup.hasOwner === false);
       return `<div class="panel">
-        <div class="row" style="margin-bottom:12px">
+        <div class="row" style="margin-bottom:12px;flex-wrap:wrap;gap:8px">
           ${logo ? `<img class="t-logo md" src="${logo}" alt=""/>` : ''}
           <h3 style="margin:0">${e(sideLineup.name)} · ${e(sideLineup.formation)}</h3>
+          ${isAiClubLineup ? `<span class="tag sm" style="background:#eff6ff;color:#1d4ed8;border-color:#bfdbfe;font-weight:700" title="Клуб без владельца — состав и тактику выбрал ИИ">🤖 Состав и тактика ИИ</span>` : ''}
         </div>
         ${(coachInfo || (Array.isArray(M.staffBans?.[s]) && M.staffBans[s].length)) ? `
         <div style="background:rgba(255,255,255,0.03);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:12px">
@@ -5527,8 +5529,8 @@ function paintMatch() {
         </div>` : ''}
         ${canSeeTactics ? `
         <h4 style="margin-top:14px;margin-bottom:6px;display:flex;align-items:center;gap:6px">
-          <span>🔒 Тактика на игру</span>
-          <span class="tag" style="font-size:10.5px;background:#e8f0fe;color:#1a73e8;border-color:#aecbfa">только для клуба</span>
+          <span>${sideLineup.aiGenerated ? '🤖 Тактика на игру' : '🔒 Тактика на игру'}</span>
+          <span class="tag" style="font-size:10.5px;${sideLineup.aiGenerated ? 'background:#eff6ff;color:#1d4ed8;border-color:#bfdbfe' : 'background:#e8f0fe;color:#1a73e8;border-color:#aecbfa'}">${sideLineup.aiGenerated ? 'выбрано ИИ' : 'только для клуба'}</span>
         </h4>
         <div class="qa">${e(sideLineup.tactics || '(тактика не заполнена)')}</div>
         <h4 style="margin-top:14px;margin-bottom:6px;display:flex;align-items:center;gap:6px">
@@ -7765,8 +7767,11 @@ async function pgClub(app) {
   <div class="panel club-hero">
     ${logo ? `<img class="t-logo xl" src="${logo}" alt="${e(c.team.name)}"/>` : ''}
     <div style="flex:1">
-      <div class="row" style="margin-bottom:6px">
+      <div class="row" style="margin-bottom:6px;flex-wrap:wrap;gap:6px">
         <span class="tag">${e(compName(c.team.comp))}</span>
+        ${c.team.hasOwner === false
+          ? `<span class="tag" style="background:#eff6ff;color:#1d4ed8;border-color:#bfdbfe;font-weight:700" title="У клуба нет владельца: состав и тактику выбирает ИИ, техническое поражение не назначается">🤖 Без владельца (ИИ · без ТП)</span>`
+          : `<span class="tag" style="background:#f0fdf4;color:#166534;border-color:#86efac;font-weight:700" title="Клуб с владельцем: обязательны заявка, штаб, состав и выезд (иначе ТП 0:3)">👤 С владельцем (контроль обязательств)</span>`}
         ${c.team.city ? `<span class="tag">${e(c.team.city)}</span>` : ''}
         ${c.team.stadium ? `<span class="tag">🏟 ${e(c.team.stadium)}</span>` : ''}
         <span class="tag" style="background:${(c.budget || 0) < 0 ? '#fee2e2' : '#fef3c7'};color:${(c.budget || 0) < 0 ? '#991b1b' : '#92400e'};font-weight:800">💰 Бюджет: ${e(c.formattedBudget || ((c.budget || 0) < 0 ? '-€' + Math.abs(Math.round(c.budget || 0)).toLocaleString('ru-RU') : '€' + Math.round(c.budget || 0).toLocaleString('ru-RU')))}</span>
@@ -11187,6 +11192,7 @@ async function pgClub(app) {
     const logInfo = c.awayLogistics?.byFixtureId?.[f.id] || null;
     const { li: lockInfo, logLi: logLockInfo, badgeText, badgeStyle, badgeTitle } = buildCardCornerLockState(f, logInfo);
     const oppLogo = isIntra ? (c.team?.logo || f.homeLogo || '') : (f.oppLogo || teamLogo(f.home === c.team.id ? f.away : f.home));
+    const clubOwned = c.team?.hasOwner !== false;
     const statusBadge = isIntra
       ? ((f.homeLineup && f.awayLineup)
           ? '<span class="tag" style="background:#dcfce7;color:#166534;border-color:#86efac">оба состава поданы</span>'
@@ -11195,7 +11201,9 @@ async function pgClub(app) {
               : '<span class="tag" style="background:#e0f2fe;color:#075985;border-color:#bae6fd">выберите оба состава (11 на 11)</span>'))
       : (f.lineup
           ? '<span class="tag">состав подан</span>'
-          : '<span class="tag" style="background:#fee2e2;color:#991b1b;border-color:#fca5a5">состав не подан</span>');
+          : (clubOwned
+              ? '<span class="tag" style="background:#fee2e2;color:#991b1b;border-color:#fca5a5">состав не подан</span>'
+              : '<span class="tag" style="background:#eff6ff;color:#1d4ed8;border-color:#bfdbfe">🤖 состав и тактика ИИ</span>'));
     const lockBadgeHtml = ` <span class="tag" data-lock-badge="1" style="${badgeStyle}" title="${e(badgeTitle)}">${e(badgeText)}</span>`;
     const titleHtml = isIntra
       ? `${e(f.label)} · ${e(f.homeName)} — ${e(f.awayName)}`
@@ -11206,7 +11214,9 @@ async function pgClub(app) {
     const logStatusBadge = logInfo
       ? (logInfo.organized
           ? ' <span class="tag">выезд подан</span>'
-          : ' <span class="tag" style="background:#fee2e2;color:#991b1b;border-color:#fca5a5">выезд не подан</span>')
+          : (clubOwned
+              ? ' <span class="tag" style="background:#fee2e2;color:#991b1b;border-color:#fca5a5">выезд не подан</span>'
+              : ' <span class="tag" style="background:#eff6ff;color:#1d4ed8;border-color:#bfdbfe">🤖 выезд ИИ</span>'))
       : '';
     const bonusInfo = !isIntra ? (c.matchBonuses?.byFixtureId?.[f.id] || null) : null;
     const hasActiveBonus = !!(bonusInfo && (bonusInfo.teamBonus?.enabled || (bonusInfo.playerBonuses || []).length));
@@ -14294,7 +14304,7 @@ async function pgAdmin(app) {
     });
     ab.querySelectorAll('[data-lu]').forEach(b => b.onclick = async () => {
       const l = await api('/admin/lineups/' + b.dataset.lu);
-      modal(['home', 'away'].map(s => `<div class="row" style="gap:10px">${l[s].logo ? `<img class="t-logo md" src="${l[s].logo}" alt=""/>` : ''}<h3 style="margin:0">${e(l[s].team)} · ${e(l[s].formation)} ${l[s].submitted ? '' : '<span class="tag">авто</span>'}</h3></div><p class="small"><b>Старт:</b> ${e(l[s].starters.join(', '))}<br><b>Скамейка:</b> ${e(l[s].bench.join(', '))}${l[s].roleSummary?.length ? `<br><b>Стандарты/капитан:</b> ${e(l[s].roleSummary.join('; '))}` : ''}${l[s].plannedSubsSummary?.length ? `<br><b>Плановые замены:</b> ${e(l[s].plannedSubsSummary.join('; '))}` : ''}${l[s].slotMismatches?.length ? `<br><span style="color:#b45309"><b>Перестановки в схеме:</b> ${e(l[s].slotMismatches.join('; '))}</span>` : ''}</p><div class="qa small">Тактика: ${e(l[s].tactics || '—')}\nРечь тренера: ${e(l[s].speech || '(молчание)')}\nТренировки: ${e(l[s].training || '—')}</div>`).join('<hr>'));
+      modal(['home', 'away'].map(s => `<div class="row" style="gap:10px;flex-wrap:wrap">${l[s].logo ? `<img class="t-logo md" src="${l[s].logo}" alt=""/>` : ''}<h3 style="margin:0">${e(l[s].team)} · ${e(l[s].formation)} ${l[s].submitted ? '<span class="tag" style="background:#dcfce7;color:#166534">👤 подан</span>' : (l[s].hasOwner === false || l[s].aiGenerated ? '<span class="tag" style="background:#eff6ff;color:#1d4ed8">🤖 ИИ-состав и тактика</span>' : '<span class="tag" style="background:#fee2e2;color:#991b1b">⚠️ не подан (риск ТП)</span>')}</h3></div><p class="small"><b>Старт:</b> ${e(l[s].starters.join(', '))}<br><b>Скамейка:</b> ${e(l[s].bench.join(', '))}${l[s].roleSummary?.length ? `<br><b>Стандарты/капитан:</b> ${e(l[s].roleSummary.join('; '))}` : ''}${l[s].plannedSubsSummary?.length ? `<br><b>Плановые замены:</b> ${e(l[s].plannedSubsSummary.join('; '))}` : ''}${l[s].slotMismatches?.length ? `<br><span style="color:#b45309"><b>Перестановки в схеме:</b> ${e(l[s].slotMismatches.join('; '))}</span>` : ''}</p><div class="qa small">Тактика: ${e(l[s].tactics || '—')}\nРечь тренера: ${e(l[s].speech || '(молчание)')}\nТренировки: ${e(l[s].training || '—')}</div>`).join('<hr>'));
     });
     ab.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => {
       window.openMatchScheduleModal(b.dataset.ed, () => re());
@@ -14459,7 +14469,13 @@ async function pgAdmin(app) {
   else if (AT === 'clubs') {
     const euClubs = T.filter(t => t.comp === 'europe');
     const ruClubs = T.filter(t => t.comp !== 'europe');
-    const shownTeams = AC_FILT === 'europe' ? euClubs : (AC_FILT === 'ru' ? ruClubs : T);
+    const ownedClubs = T.filter(t => !!t.hasOwner);
+    const aiClubs = T.filter(t => !t.hasOwner);
+    const shownTeams = AC_FILT === 'europe'
+      ? euClubs
+      : (AC_FILT === 'ru'
+          ? ruClubs
+          : (AC_FILT === 'owned' ? ownedClubs : (AC_FILT === 'ai' ? aiClubs : T)));
     ab.innerHTML = `<div class="panel">
       <div class="row sp" style="flex-wrap:wrap;gap:8px">
         <h3>Команды и логотипы (${shownTeams.length} из ${T.length})</h3>
@@ -14471,23 +14487,36 @@ async function pgAdmin(app) {
       </div>
       <div class="row" style="gap:6px;margin:10px 0;flex-wrap:wrap">
         <button type="button" class="btn sm ${AC_FILT === 'all' ? 'on' : 'alt'}" data-ac-filt="all">Все команды (${T.length})</button>
+        <button type="button" class="btn sm ${AC_FILT === 'owned' ? 'on' : 'alt'}" data-ac-filt="owned" style="${AC_FILT === 'owned' ? 'background:#15803d;color:#fff' : 'border-color:#86efac;color:#166534'}">👤 С владельцем (${ownedClubs.length})</button>
+        <button type="button" class="btn sm ${AC_FILT === 'ai' ? 'on' : 'alt'}" data-ac-filt="ai" style="${AC_FILT === 'ai' ? 'background:#1d4ed8;color:#fff' : 'border-color:#93c5fd;color:#1e40af'}">🤖 Без владельца · ИИ (${aiClubs.length})</button>
         <button type="button" class="btn sm ${AC_FILT === 'ru' ? 'on' : 'alt'}" data-ac-filt="ru">🏆 Лиги России и Медиалига (${ruClubs.length})</button>
-        <button type="button" class="btn sm ${AC_FILT === 'europe' ? 'on' : 'alt'}" data-ac-filt="europe" style="${AC_FILT === 'europe' ? 'background:#4338ca;color:#fff' : 'border-color:#a5b4fc;color:#3730a3'}">🌍 Европа / пользовательские клубы (${euClubs.length})</button>
+        <button type="button" class="btn sm ${AC_FILT === 'europe' ? 'on' : 'alt'}" data-ac-filt="europe" style="${AC_FILT === 'europe' ? 'background:#4338ca;color:#fff' : 'border-color:#a5b4fc;color:#3730a3'}">🌍 Европа / пользовательские (${euClubs.length})</button>
       </div>
-      <p class="muted small">Вы можете создавать свои клубы (в том числе в категории «Европа»), наполнять их новыми или существующими игроками кнопкой «👥 Наполнить» или «Состав», а также менять эмблемы и параметры.</p>
-      <div class="wrap"><table><thead><tr><th class="l">Эмблема</th><th class="l">Команда</th><th class="l">Лига / Регион</th><th class="l">Код</th><th>В составе</th><th>Заявка на сезон</th><th></th></tr></thead><tbody>${shownTeams.map(t => `<tr>
+      <p class="muted small"><b>Разделение управления:</b> клубам <b>👤 с владельцем</b> при невыполнении обязательств (заявка, штаб, состав, выезд) назначается ТП 0:3; клубам <b>🤖 без владельца</b> подавать состав вручную не нужно — ИИ сам выбирает состав и тактику без ТП.</p>
+      <div class="wrap"><table><thead><tr><th class="l">Эмблема</th><th class="l">Команда</th><th class="l">Управление</th><th class="l">Лига / Регион</th><th class="l">Код</th><th>В составе</th><th>Заявка на сезон</th><th></th></tr></thead><tbody>${shownTeams.map(t => `<tr>
         <td class="l"><img class="t-logo md" src="${t.logo}" alt="${e(t.name)}"/></td>
         <td class="l"><b>${e(t.name)}</b>${t.country && t.comp === 'europe' ? `<div class="small muted">🌍 ${e(t.country)}</div>` : ''}</td>
+        <td class="l" style="white-space:nowrap">
+          <button type="button" class="btn sm" data-toggle-owner="${t.id}" data-cur-owner="${t.hasOwner ? '1' : '0'}" style="${t.hasOwner ? 'background:#dcfce7;color:#166534;border:1px solid #86efac' : 'background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe'}" title="${t.hasOwner ? 'Есть владелец (строгие обязательства, иначе ТП). Нажмите, чтобы передать ИИ' : 'Без владельца (ИИ выбирает состав и тактику, ТП не назначается). Нажмите, чтобы назначить владельца'}">${t.hasOwner ? '👤 Владелец' : '🤖 ИИ (без ТП)'}</button>
+        </td>
         <td class="l">${t.comp === 'europe' ? '<span class="tag sm" style="background:#eef2ff;color:#3730a3;border-color:#c7d2fe">🌍 Европа</span>' : e(compName(t.comp))}</td>
         <td class="l">${t.code ? `<span class="code" data-cp="${t.code}" style="cursor:pointer" title="Скопировать">${t.code}</span>` : '<span class="muted">—</span>'}</td>
         <td><b>${t.roster ?? t.squad}</b></td>
-        <td>${t.comp === 'europe' ? `<b>${t.squad}</b> <span class="muted small">в заявке</span>` : `<b>${t.squad}/28</b> ${t.submitted ? '<span class="tag" style="background:#dcfce7;color:#166534;font-size:11px">подана</span>' : '<span class="muted small">черновик</span>'}`}</td>
+        <td>${t.comp === 'europe' ? `<b>${t.squad}</b> <span class="muted small">в заявке</span>` : `<b>${t.squad}/28</b> ${t.submitted ? '<span class="tag" style="background:#dcfce7;color:#166534;font-size:11px">подана</span>' : (t.hasOwner ? '<span class="muted small">черновик</span>' : '<span class="tag sm" style="background:#eff6ff;color:#1d4ed8;font-size:11px">авто ИИ</span>')}`}</td>
         <td class="l" style="white-space:nowrap"><button class="btn sm" data-populate-club="${t.id}" style="background:#0f766e;color:#fff" title="Наполнить клуб: создать игроков или переместить из других клубов/Европы">👥 Наполнить</button> <button class="btn alt sm" data-club-squad="${t.id}" title="Открыть состав и аренды клуба">Состав</button> <button class="btn alt sm" data-te="${t.id}">Изменить</button> <button class="btn alt sm" data-im="${t.id}">Загрузить</button></td>
-      </tr>`).join('') || '<tr><td colspan="7" class="empty">В этом разделе пока нет клубов. Нажмите «+ 🌍 Клуб Европы / свой», чтобы создать свой клуб.</td></tr>'}</tbody></table></div>
+      </tr>`).join('') || '<tr><td colspan="8" class="empty">В этом разделе пока нет клубов. Нажмите «+ 🌍 Клуб Европы / свой», чтобы создать свой клуб.</td></tr>'}</tbody></table></div>
     </div>`;
 
     ab.querySelectorAll('[data-ac-filt]').forEach(b => b.onclick = () => { AC_FILT = b.dataset.acFilt || 'all'; re(); });
     ab.querySelectorAll('[data-cp]').forEach(s => s.onclick = () => { navigator.clipboard?.writeText(s.dataset.cp); toast('Код скопирован'); });
+    ab.querySelectorAll('[data-toggle-owner]').forEach(b => b.onclick = async () => {
+      const nextOwned = b.dataset.curOwner !== '1';
+      b.disabled = true;
+      const r = await act(() => api('/admin/team-owner', { teamId: b.dataset.toggleOwner, hasOwner: nextOwned }),
+        res => res.hasOwner ? `«${res.team?.name}»: назначен статус «С владельцем» (ТП за невыполнение)` : `«${res.team?.name}»: переведён под управление ИИ (без ТП)`);
+      if (r) re();
+      else b.disabled = false;
+    });
 
     const openPopulateClubModal = (targetTeam, onDone) => {
       let popMode = 'move';
@@ -14718,6 +14747,10 @@ async function pgAdmin(app) {
         <div style="flex:1"><label>Широта (для погоды)</label><input id="tla" value="${t?.lat ?? ''}"></div>
         <div style="flex:1"><label>Долгота</label><input id="tlo" value="${t?.lon ?? ''}"></div>
       </div>
+      <label class="small" style="display:flex;align-items:center;gap:8px;margin-top:10px;cursor:pointer">
+        <input type="checkbox" id="thasowner" ${t?.hasOwner ? 'checked' : ''} style="width:auto">
+        <span>👤 У клуба есть владелец (если снято — управляет ИИ: сам выбирает состав и тактику без ТП)</span>
+      </label>
       <div class="row" style="margin-top:16px">
         <button class="btn" id="tsv">Сохранить</button>
         ${t ? '<button class="btn alt" id="trg">Новый код</button><button class="btn alt" id="tcc">Убрать код</button><button class="btn red" id="tdl">Удалить</button>' : ''}
@@ -14745,6 +14778,7 @@ async function pgAdmin(app) {
           stadium: m.querySelector('#ts').value,
           lat: m.querySelector('#tla').value,
           lon: m.querySelector('#tlo').value,
+          hasOwner: !!m.querySelector('#thasowner')?.checked,
           ...x
         }), r => x.delete ? 'Команда удалена' : 'Команда сохранена').then(r => { if (r) { m.remove(); re(); } });
 
@@ -14902,8 +14936,10 @@ async function pgAdmin(app) {
           }
         }
         if (PART_STATUS === 'online' && !p.onlineNow) return false;
+        if (PART_STATUS === 'owned' && !p.hasOwner) return false;
+        if (PART_STATUS === 'ai' && p.hasOwner) return false;
         if (PART_STATUS === 'active' && p.activityStatus !== 'online' && p.activityStatus !== 'active') return false;
-        if (PART_STATUS === 'no_lineup' && !(p.nextMatch && !p.nextMatch.submitted)) return false;
+        if (PART_STATUS === 'no_lineup' && !(p.hasOwner && p.nextMatch && !p.nextMatch.submitted)) return false;
         if (PART_STATUS === 'inactive' && p.activityStatus !== 'inactive' && p.activityStatus !== 'idle') return false;
         if (qNorm) {
           const hay = `${p.name || ''} ${p.ownerName || ''} ${p.telegramUsername || ''} ${p.code || ''} ${p.compName || ''}`.toLowerCase().replace(/ё/g, 'е');
@@ -14934,9 +14970,11 @@ async function pgAdmin(app) {
             <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap">
               ${nm.submitted
                 ? '<span class="tag sm" style="background:#dcfce7;color:#15803d;border-color:#86efac;font-weight:700">✅ Подан</span>'
-                : (nm.partial
-                  ? '<span class="tag sm" style="background:#fef3c7;color:#92400e;border-color:#fcd34d;font-weight:700">⏳ Частично (1/2)</span>'
-                  : '<span class="tag sm" style="background:#fee2e2;color:#b91c1c;border-color:#fca5a5;font-weight:700">⚠️ Не подан</span>')}
+                : (!p.hasOwner
+                  ? '<span class="tag sm" style="background:#eff6ff;color:#1d4ed8;border-color:#bfdbfe;font-weight:700">🤖 Выберет ИИ</span>'
+                  : (nm.partial
+                    ? '<span class="tag sm" style="background:#fef3c7;color:#92400e;border-color:#fcd34d;font-weight:700">⏳ Частично (1/2)</span>'
+                    : '<span class="tag sm" style="background:#fee2e2;color:#b91c1c;border-color:#fca5a5;font-weight:700">⚠️ Не подан</span>'))}
               <span class="small"><b>${e(nm.label || nm.compName)}</b></span>
             </div>
             <div class="small muted" style="margin-top:2px">${nm.isHome ? 'vs' : '@'} ${e(nm.opponentName)}${fmtMatchDate(nm) ? ` · ${e(fmtMatchDate(nm))}` : ''}</div>`;
@@ -14948,6 +14986,9 @@ async function pgAdmin(app) {
         } else if (p.consecutiveSubmittedCount > 0) {
           throughHtml = `<div class="small" style="color:#15803d;font-weight:700">До: ${e(p.submittedThroughLabel || '')}</div>
             <div class="small muted">Подряд: ${p.consecutiveSubmittedCount} из ${p.totalScheduled}${p.submittedUpcomingCount > p.consecutiveSubmittedCount ? ` · всего ${p.submittedUpcomingCount}` : ''}${p.submittedThroughDate ? ` (по ${e(fmtD(p.submittedThroughDate))})` : ''}</div>`;
+        } else if (!p.hasOwner) {
+          throughHtml = `<div class="small" style="color:#1d4ed8;font-weight:600">🤖 Авто-управление ИИ (${p.totalScheduled} игр)</div>
+            <div class="small muted">Состав и тактика подбираются ИИ без ТП</div>`;
         } else if (p.submittedUpcomingCount > 0) {
           throughHtml = `<div class="small" style="color:#b45309;font-weight:700">Ближайший не подан</div>
             <div class="small muted">Есть ${p.submittedUpcomingCount} из ${p.totalScheduled} (до: ${e(p.furthestSubmittedLabel || '')})</div>`;
@@ -14985,6 +15026,7 @@ async function pgAdmin(app) {
                   <div>
                     <b class="team-clickable" data-open-team-stats="${p.id}" style="cursor:pointer" title="Открыть информацию и статистику клуба">${e(p.name)}</b>
                     <span class="tag sm" style="margin-left:4px;font-size:10.5px">${e(p.compName)}</span>
+                    <button type="button" class="tag sm" data-part-owner="${p.id}" data-cur-owner="${p.hasOwner ? '1' : '0'}" style="margin-left:4px;font-size:10.5px;cursor:pointer;${p.hasOwner ? 'background:#dcfce7;color:#166534;border-color:#86efac' : 'background:#eff6ff;color:#1d4ed8;border-color:#bfdbfe'}" title="Переключить: с владельцем / ИИ без владельца">${p.hasOwner ? '👤 Владелец' : '🤖 ИИ'}</button>
                   </div>
                   <div class="small muted" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:2px">
                     ${p.ownerName ? `<span>👤 ${e(p.ownerName)}</span>` : ''}
@@ -15007,7 +15049,7 @@ async function pgAdmin(app) {
                 ? `<b>${p.squadCount}</b> <span class="muted small">в заявке</span>`
                 : `${p.seasonSubmitted
                     ? `<span class="tag sm" style="background:#dcfce7;color:#15803d;font-weight:700">✅ Подана</span>`
-                    : `<span class="tag sm" style="background:#f1f5f9;color:#475569">Черновик</span>`}
+                    : (!p.hasOwner ? `<span class="tag sm" style="background:#eff6ff;color:#1d4ed8;font-weight:700">🤖 Авто ИИ</span>` : `<span class="tag sm" style="background:#f1f5f9;color:#475569">Черновик</span>`)}
                   <div class="small muted" style="margin-top:2px">${p.squadCount}/28 (сост. ${p.rosterCount})</div>`}
             </td>
             <td class="l" style="min-width:205px">${nextHtml}</td>
@@ -15054,9 +15096,9 @@ async function pgAdmin(app) {
             <div class="muted" style="font-size:11px">С кодом входа: ${sum.withCodesCount || 0}</div>
           </div>
           <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:10px 12px">
-            <div style="font-size:20px;font-weight:800;color:#1d4ed8">${sum.nextMatchSubmitted || 0}</div>
-            <div class="small" style="color:#1e40af;font-weight:600">📋 Состав на ближайший матч</div>
-            <div class="muted" style="font-size:11px">Ещё не подан: ${sum.nextMatchMissing || 0}</div>
+            <div style="font-size:20px;font-weight:800;color:#1d4ed8">${sum.ownedClubsCount || 0} / ${sum.aiClubsCount || 0}</div>
+            <div class="small" style="color:#1e40af;font-weight:600">👤 Владелец / 🤖 ИИ</div>
+            <div class="muted" style="font-size:11px">Подано: ${sum.nextMatchSubmitted || 0} · Ждут (владельцы): ${sum.nextMatchMissing || 0}</div>
           </div>
           <div style="background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:10px 12px">
             <div style="font-size:20px;font-weight:800;color:#b91c1c">${sum.inactiveCount || 0}</div>
@@ -15077,10 +15119,12 @@ async function pgAdmin(app) {
             <option value="europe" ${PART_COMP === 'europe' ? 'selected' : ''}>Европа</option>
           </select>
           <select id="part_status" style="min-width:195px">
-            <option value="all" ${PART_STATUS === 'all' ? 'selected' : ''}>Все статусы активности</option>
+            <option value="all" ${PART_STATUS === 'all' ? 'selected' : ''}>Все клубы и статусы</option>
+            <option value="owned" ${PART_STATUS === 'owned' ? 'selected' : ''}>👤 Только с владельцем (контроль ТП)</option>
+            <option value="ai" ${PART_STATUS === 'ai' ? 'selected' : ''}>🤖 Без владельца (ИИ · без ТП)</option>
             <option value="online" ${PART_STATUS === 'online' ? 'selected' : ''}>🟢 Только онлайн сейчас</option>
             <option value="active" ${PART_STATUS === 'active' ? 'selected' : ''}>✅ Активные (за 24 ч)</option>
-            <option value="no_lineup" ${PART_STATUS === 'no_lineup' ? 'selected' : ''}>⚠️ Не подан на ближайший матч</option>
+            <option value="no_lineup" ${PART_STATUS === 'no_lineup' ? 'selected' : ''}>⚠️ Не подан (у владельцев)</option>
             <option value="inactive" ${PART_STATUS === 'inactive' ? 'selected' : ''}>🔴 Неактивные / > 24 ч назад</option>
           </select>
           <select id="part_sort" style="min-width:195px">
@@ -15155,6 +15199,16 @@ async function pgAdmin(app) {
           BOT_MSG_LINK_TEAM = b.dataset.partLinkTg || '';
           AT = 'bot_msg';
           re();
+        };
+      });
+      ab.querySelectorAll('#part_tbody [data-part-owner]').forEach(b => {
+        b.onclick = async () => {
+          const nextOwned = b.dataset.curOwner !== '1';
+          b.disabled = true;
+          const r = await act(() => api('/admin/team-owner', { teamId: b.dataset.partOwner, hasOwner: nextOwned }),
+            res => res.hasOwner ? `«${res.team?.name}»: отмечен владелец (контроль ТП)` : `«${res.team?.name}»: переведён на управление ИИ (без ТП)`);
+          if (r) re();
+          else b.disabled = false;
         };
       });
     };
@@ -20086,7 +20140,7 @@ ${(r.matchFormatInfo || r.subRules || r.varInfo || r.tieBreakerInfo) ? `<div cla
     <label style="margin-top:10px">Адрес сайта (для ссылок в Telegram)</label><input id="url" value="${e(s.siteUrl)}" placeholder="https://mysite.ru"></div>
     <div class="panel"><h3>Игра</h3><div class="row"><div style="flex:1;min-width:200px"><label>Максимум игроков в заявке</label><input id="sqm" type="number" min="1" max="28" value="${Math.min(28, s.squadMax || 28)}"><div class="muted small" style="margin-top:2px">Максимум по регламенту: 28 игроков</div></div><div style="flex:1;min-width:200px"><label>Запросов на матч</label><select id="chk"><option value="2" ${s.chunks != 6 ? 'selected' : ''}>2 (по таймам)</option><option value="6" ${s.chunks == 6 ? 'selected' : ''}>6 (по 15 минут)</option></select></div></div>
     <label style="margin-top:8px"><input type="checkbox" id="auto" ${s.auto ? 'checked' : ''} style="width:auto"> Автозапуск матчей по расписанию</label>
-    <label style="margin-top:6px"><input type="checkbox" id="tdef" ${s.techDefeat ? 'checked' : ''} style="width:auto"> Авто-ТН (техническое поражение 0:3 при неподанном составе, неполном штабе или неоформленном выезде + штраф КДК за неявку)</label>
+    <label style="margin-top:6px"><input type="checkbox" id="tdef" ${s.techDefeat ? 'checked' : ''} style="width:auto"> Авто-ТП 0:3 для клубов С ВЛАДЕЛЬЦЕМ (при неподанном составе, неполном штабе, отсутствии заявки или неоформленном выезде + штраф КДК; клубам без владельца ИИ сам подбирает состав и тактику без ТП)</label>
     ${(() => {
       const tdComps = (ov.comps && ov.comps.length ? ov.comps : (S.st?.comps || []).filter(c => c && c.id && c.id !== 'friendly_match' && c.type !== 'friendly' && c.type !== 'abroad' && c.type !== 'national').flatMap(c => c.id === 'cup' ? [
         { id: 'cup_rpl', name: 'Кубок России · Путь РПЛ', level: 'Группы, плей-офф Пути РПЛ и Суперфинал' },

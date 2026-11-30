@@ -7874,7 +7874,7 @@ function seed() {
       breakSec: 20,
       chunks: 2,
       auto: true,
-      techDefeat: false,
+      techDefeat: true,
       techDefeatComps: ["rpl", "supercup", "cup_rpl", "cup_regions", "playoff", "fnl", "2la_gold", "2la_silver", "2lb_1", "2lb_2", "2lb_3", "2lb_4", "media", "media_div2", "media_cup"],
       squadMax: 28,
       grounding: false,
@@ -9418,6 +9418,10 @@ function load() {
   if (!db.settings.squadSubmissions || typeof db.settings.squadSubmissions !== "object") {
     db.settings.squadSubmissions = {};
   }
+  if (!db.settings.ownerSplitTechMigrated) {
+    db.settings.techDefeat = true;
+    db.settings.ownerSplitTechMigrated = true;
+  }
   for (const k of ["comps", "teams", "players", "fixtures", "derbies", "transfers", "llmlog", "tournaments", "transferRequests", "budgetHistory", "clubNotifications", "clubWatchlist", "clubCoachWatchlist", "staffOffers", "coachRequests", "staffRoles"]) {
     if (!Array.isArray(db[k])) db[k] = [];
   }
@@ -9997,11 +10001,49 @@ function ntCalledUpTypeOn(pid, date) {
   }
   return null;
 }
+function hasOwnerSignal(tid: string): boolean {
+  if (!tid || !db) return false;
+  if (Number(db.clubActivity?.[tid]?.lastLoginAt || 0) > 0) return true;
+  for (const sess of Object.values(db.sessions || {}) as any[]) {
+    if (sess?.role === "club" && sess.teamId === tid) return true;
+  }
+  for (const linkedTid of Object.values(db.telegramClubLinks || {}) as any[]) {
+    if (linkedTid === tid) return true;
+  }
+  const prof = db.ownerProfiles?.[`club:${tid}`];
+  if (prof && (prof.tgId || prof.telegramId || prof.customName)) return true;
+  return false;
+}
+function isClubOwned(tid: string): boolean {
+  if (!tid || !db) return false;
+  if (ntTypeOfTid(tid)) return false;
+  const t = team(tid);
+  if (!t || t.national || t.nationalForeign) return false;
+  if (typeof t.hasOwner === "boolean") return t.hasOwner;
+  if (t.comp === "europe") return hasOwnerSignal(t.id);
+  if (hasOwnerSignal(t.id)) return true;
+  const parentTid = t.parentTeamId || (!isMainClubTeam(t) ? clubFamilyOf(t.id).find((id) => id !== t.id && isMainClubTeam(team(id))) : null);
+  if (parentTid) {
+    const pt = team(parentTid);
+    if (pt && typeof pt.hasOwner === "boolean") return pt.hasOwner;
+    if (hasOwnerSignal(parentTid)) return true;
+  }
+  return false;
+}
 function squadOf(tid) {
   const ntType = ntTypeOfTid(tid);
   if (ntType) return ntActiveIds(ntType).map(player).filter(Boolean);
   const ids = db.squads[tid];
-  return Array.isArray(ids) ? ids.map(player).filter((p) => p && p.teamId === tid) : [];
+  const reg = Array.isArray(ids) ? ids.map(player).filter((p) => p && p.teamId === tid) : [];
+  if (reg.length < 11 && !isClubOwned(tid)) {
+    const squadMax = Math.min(28, db?.settings?.squadMax || 28);
+    const seen = new Set(reg.map((p) => p.id));
+    const extra = rosterOf(tid)
+      .filter((p) => p && !seen.has(p.id))
+      .sort((a, b) => (Number(b.ovr || b.rating || 70) - Number(a.ovr || a.rating || 70)));
+    return [...reg, ...extra].slice(0, squadMax);
+  }
+  return reg;
 }
 var FOREIGN_NT_NAME_BANKS: Record<string, { capital: string; stadium: string; coach: string; first: string[]; last: string[] }> = {
   "иран": { capital: "Тегеран", stadium: "Стадион «Азади»", coach: "Амир Галенои", first: ["Алиреза", "Мехди", "Сердар", "Саман", "Мохаммад", "Саид", "Маджид", "Милад", "Шоджа", "Рамин", "Рузбех", "Омид"], last: ["Бейранванд", "Тареми", "Азмун", "Годдос", "Джаханбахш", "Эзатолахи", "Мохаммади", "Халилзаде", "Канаани", "Хоссейни", "Мохеби", "Нурафкан"] },
@@ -13956,15 +13998,367 @@ function buildClubTacticPresets(tid: string): any[] {
   }
   return out.slice(0, 25);
 }
+function buildSmartAiBaselineLineup(f: any, tid: string, side?: "home" | "away", excludePids?: Set<string>) {
+  const intra = isIntraSquad(f);
+  const ownSq = intra ? intraSquadClubPlayers(tid) : squadOf(tid);
+  const availPool = ownSq.filter((p) => p && isAvail(p, f.date, f.comp, tid) && !loanBusyWith(p.id, f.date, tid) && !(excludePids && excludePids.has(p.id)));
+  const coach = getCoachForTeam(tid);
+  let fatCalc: any = null;
+  try {
+    if (f?.date) fatCalc = computePlayerFatigue(tid, f);
+  } catch {
+  }
+  const energyOf = (pid: string) => {
+    const en = fatCalc ? Number(fatCalc.forPlayer(pid)?.energy) : 100;
+    return Number.isFinite(en) ? en : 100;
+  };
+  const selScoreOf = (p: any) => {
+    const ovr = Number(p?.ovr || p?.rating || 70);
+    const en = energyOf(p.id);
+    const fatPen = en < 52 ? -14 : en < 66 ? -7 : en < 78 ? -2 : 0;
+    return ovr + fatPen;
+  };
+  const limit = getFixtureLegionLimit(f, tid);
+  const legMax = limit?.onPitch ?? 99;
+  const sideResolved: "home" | "away" = side || (f?.away === tid ? "away" : "home");
+  const oppId = sideResolved === "home" ? f?.away : f?.home;
+  const oppTeam = oppId ? team(oppId) : null;
+  const myTeam = team(tid);
+  const myPow = getTeamPowerScore(tid);
+  const oppPow = oppId ? getTeamPowerScore(oppId) : myPow;
+  const powDiff = myPow - oppPow;
+
+  const candList = [
+    coach?.favoriteFormation,
+    "4-2-3-1",
+    "4-3-3",
+    "4-4-2",
+    "3-5-2",
+    "5-3-2",
+    "3-4-3",
+    "4-1-4-1"
+  ].filter((x, i, a) => x && /^\d+(?:-\d+){1,3}$/.test(String(x)) && a.indexOf(x) === i) as string[];
+
+  const pickForFormation = (fm: string) => {
+    const slots = formationSlots(fm);
+    const used = new Set<string>();
+    const chosen: Array<{ slotIdx: number; slotPos: string; p: any; fit: any; score: number }> = [];
+    let legCnt = 0;
+
+    // Order slots: GK first, then rarest position demand
+    const slotOrder = slots.map((slotPos, slotIdx) => ({ slotPos, slotIdx }))
+      .sort((a, b) => (a.slotPos === "ВР" ? -1 : b.slotPos === "ВР" ? 1 : 0));
+
+    for (const { slotIdx, slotPos } of slotOrder) {
+      let bestP: any = null;
+      let bestFit: any = null;
+      let bestVal = -Infinity;
+      for (const p of availPool) {
+        if (used.has(p.id)) continue;
+        if (slotPos !== "ВР" && p.pos === "ВР") continue;
+        if (isLegionnaire(p) && legCnt >= legMax) continue;
+        const fit = evaluatePositionFit(p, slotPos);
+        const val = selScoreOf(p) - fit.cost * 11;
+        if (val > bestVal) {
+          bestVal = val;
+          bestP = p;
+          bestFit = fit;
+        }
+      }
+      if (!bestP) {
+        for (const p of availPool) {
+          if (used.has(p.id)) continue;
+          if (isLegionnaire(p) && legCnt >= legMax) continue;
+          const fit = evaluatePositionFit(p, slotPos);
+          const val = selScoreOf(p) - fit.cost * 11;
+          if (val > bestVal) {
+            bestVal = val;
+            bestP = p;
+            bestFit = fit;
+          }
+        }
+      }
+      if (bestP) {
+        used.add(bestP.id);
+        if (isLegionnaire(bestP)) legCnt++;
+        chosen.push({ slotIdx, slotPos, p: bestP, fit: bestFit, score: bestVal });
+      }
+    }
+    chosen.sort((a, b) => a.slotIdx - b.slotIdx);
+    const baseSum = chosen.reduce((acc, c) => acc + c.score, 0);
+    const favBonus = fm === coach?.favoriteFormation ? 8 : 0;
+    const isDefFm = /^5-|^4-5-|^4-1-4-1|^4-2-3-1/.test(fm);
+    const isAttFm = /^4-3-3|^3-4-3|^4-2-3-1/.test(fm);
+    const styleBonus =
+      (powDiff <= -4 && isDefFm ? 4 : 0) +
+      (powDiff >= 4 && isAttFm ? 4 : 0) +
+      (coach?.style === "defense" || coach?.style === "counter" ? (isDefFm ? 4 : 0) : 0) +
+      (coach?.style === "attack" || coach?.style === "press" ? (isAttFm ? 4 : 0) : 0);
+    return {
+      formation: fm,
+      totalScore: baseSum + favBonus + styleBonus,
+      starters: chosen.map((c) => c.p.id),
+      slots: chosen.map((c) => ({ slot: c.slotPos, pid: c.p.id }))
+    };
+  };
+
+  let bestPlan = pickForFormation(candList[0] || "4-3-3");
+  for (const fm of candList.slice(1)) {
+    const cur = pickForFormation(fm);
+    if (cur.totalScore > bestPlan.totalScore) bestPlan = cur;
+  }
+
+  const starterSet = new Set(bestPlan.starters);
+  const subRules = resolveMatchSubRules(f);
+  const remaining = availPool.filter((p) => !starterSet.has(p.id)).sort((a, b) => selScoreOf(b) - selScoreOf(a));
+  const benchPids: string[] = [];
+  const subGk = remaining.find((p) => p.pos === "ВР" || playerPositions(p).includes("ВР"));
+  if (subGk) benchPids.push(subGk.id);
+  for (const grp of ["def", "mid", "fwd"]) {
+    const cand = remaining.find((p) => !benchPids.includes(p.id) && p.pos !== "ВР" && GROUP[p.pos] === grp);
+    if (cand && benchPids.length < subRules.autoBench) benchPids.push(cand.id);
+  }
+  for (const p of remaining) {
+    if (benchPids.length >= subRules.autoBench) break;
+    if (!benchPids.includes(p.id)) benchPids.push(p.id);
+  }
+
+  // Assign captain & set-piece specialists smartly among starters
+  const starterObjs = bestPlan.starters.map(player).filter(Boolean);
+  const starterLegCount = starterObjs.filter(isLegionnaire).length;
+  const pickRole = (preds: Array<(p: any) => boolean>, scoreFn?: (p: any) => number) => {
+    for (const pred of preds) {
+      const cands = starterObjs.filter(pred).sort((a, b) => (scoreFn ? scoreFn(b) - scoreFn(a) : Number(b.ovr || b.rating || 70) - Number(a.ovr || a.rating || 70)));
+      if (cands.length) return cands[0].id;
+    }
+    return starterObjs[0]?.id || "";
+  };
+  const roles = {
+    captain: pickRole(
+      [(p) => p.pos !== "ВР", () => true],
+      (p) => Number(p.ovr || p.rating || 70) + (age(p.born) >= 27 ? 6 : age(p.born) >= 24 ? 2 : 0)
+    ),
+    penalty: pickRole([(p) => ["ЦФ", "АП", "ЛВ", "ПВ"].includes(p.pos), (p) => GROUP[p.pos] === "mid", (p) => p.pos !== "ВР"]),
+    freekickNear: pickRole([(p) => ["АП", "ЦП", "ЛВ", "ПВ"].includes(p.pos), (p) => GROUP[p.pos] !== "gk"]),
+    freekickFar: pickRole([(p) => ["ОП", "ЦП", "АП", "ЦЗ"].includes(p.pos), (p) => p.pos !== "ВР"]),
+    freekickRight: pickRole([(p) => ["ПВ", "ПП", "ПЗ", "АП", "ЦП"].includes(p.pos), (p) => p.pos !== "ВР"]),
+    freekickLeft: pickRole([(p) => ["ЛВ", "ЛП", "ЛЗ", "АП", "ЦП"].includes(p.pos), (p) => p.pos !== "ВР"]),
+    cornerRight: pickRole([(p) => ["ПВ", "ПП", "АП", "ЦП", "ПЗ"].includes(p.pos), (p) => p.pos !== "ВР"]),
+    cornerLeft: pickRole([(p) => ["ЛВ", "ЛП", "АП", "ЦП", "ЛЗ"].includes(p.pos), (p) => p.pos !== "ВР"])
+  };
+
+  // Smart planned substitutions respecting legionnaire limit & positions
+  const totalMin = resolveMatchFormat(f).totalMinutes || 90;
+  const subMinutes = totalMin >= 80 ? [62, 74, 83] : [Math.round(totalMin * 0.65), Math.round(totalMin * 0.8)];
+  const plannedSubs: any[] = [];
+  const usedOut = new Set<string>();
+  const usedIn = new Set<string>();
+  let projectedLegs = starterLegCount;
+  const outfieldStartersTired = starterObjs
+    .filter((p) => p.pos !== "ВР")
+    .sort((a, b) => energyOf(a.id) - energyOf(b.id) || Number(a.ovr || a.rating || 70) - Number(b.ovr || b.rating || 70));
+  const benchOutfield = benchPids.map(player).filter((p) => p && p.pos !== "ВР").sort((a, b) => selScoreOf(b) - selScoreOf(a));
+  for (let i = 0; i < Math.min(subMinutes.length, subRules.maxSubs, 3); i++) {
+    const outP = outfieldStartersTired.find((p) => !usedOut.has(p.id));
+    if (!outP) break;
+    const outGrp = GROUP[outP.pos] || "mid";
+    const inP = benchOutfield.find((bp) => {
+      if (usedIn.has(bp.id)) return false;
+      const nextLegs = projectedLegs + (isLegionnaire(bp) ? 1 : 0) - (isLegionnaire(outP) ? 1 : 0);
+      if (nextLegs > legMax) return false;
+      return (GROUP[bp.pos] || "mid") === outGrp;
+    }) || benchOutfield.find((bp) => {
+      if (usedIn.has(bp.id)) return false;
+      const nextLegs = projectedLegs + (isLegionnaire(bp) ? 1 : 0) - (isLegionnaire(outP) ? 1 : 0);
+      return nextLegs <= legMax;
+    });
+    if (!inP) break;
+    usedOut.add(outP.id);
+    usedIn.add(inP.id);
+    projectedLegs = projectedLegs + (isLegionnaire(inP) ? 1 : 0) - (isLegionnaire(outP) ? 1 : 0);
+    plannedSubs.push({
+      minute: clamp(subMinutes[i], 46, Math.max(50, totalMin - 3)),
+      outPid: outP.id,
+      inPid: inP.id,
+      condition: i === 2 && powDiff < 0 ? "losing" : "any"
+    });
+  }
+
+  // Contextual tactics, speech, training
+  const oppLabel = oppTeam?.name || "соперника";
+  const venueHint = sideResolved === "home" ? "на домашнем поле при поддержке трибун" : "в выездной встрече";
+  const styleKey = String(coach?.style || "possession");
+  const tacticalPlan = powDiff >= 4
+    ? `Схема ${bestPlan.formation} с высоким контролем мяча и давлением с первых минут ${venueHint}. Ставка на фланговые перегрузы, быстрые комбинации в полуфлангах и плотный контрпрессинг при потере против «${oppLabel}».`
+    : powDiff <= -4
+      ? `Компактный средний/низкий блок в ${bestPlan.formation} с надёжной страховкой зон между линиями. Терпеливая оборона, плотность в центре и мгновенные вертикальные контратаки за спину защитникам «${oppLabel}».`
+      : styleKey === "attack" || styleKey === "press"
+        ? `Активный футбол по схеме ${bestPlan.formation}: высокий прессинг на чужой трети, агрессивный отбор после потерь и регулярные подключения крайних игроков против «${oppLabel}».`
+        : styleKey === "defense" || styleKey === "counter"
+          ? `Дисциплинированная структура ${bestPlan.formation}: чёткая подстраховка флангов, минимум свободного пространства перед штрафной и быстрый выход через центр и края.`
+          : `Сбалансированная расстановка ${bestPlan.formation} (${coach?.styleTitle || "гибкий контроль темпа"}): контроль ритма в центре поля, выверенный баланс атаки и обороны и акцент на стандарты.`;
+
+  const capObj = roles.captain ? player(roles.captain) : null;
+  const coachSpeech = coach?.name && !String(coach.id || "").startsWith("none_")
+    ? `${coach.name} в раздевалке перед «${oppLabel}»: «Играем дисциплинированно от первой до последней минуты, поддерживаем друг друга на каждом участке поля${capObj ? `, слушаем ${capObj.name}` : ""} и используем свои моменты на максимум!»`
+    : `Перед матчем с «${oppLabel}» штаб призвал команду к максимальной концентрации, компактности без мяча и смелости в завершающей трети поля.`;
+
+  const trainingPlan = powDiff <= -3
+    ? "Предыгровой цикл: отработка выхода из-под прессинга, компактность обороны в схеме " + bestPlan.formation + " и розыгрыши стандартных положений."
+    : "Предыгровой цикл: наигрывание атакующих треугольников в схеме " + bestPlan.formation + ", быстрый переход после отбора и завершение фланговых атак.";
+
+  return {
+    formation: bestPlan.formation,
+    starters: bestPlan.starters,
+    bench: benchPids,
+    slots: bestPlan.slots,
+    roles,
+    plannedSubs,
+    tactics: tacticalPlan,
+    speech: coachSpeech,
+    training: trainingPlan,
+    aiGenerated: true
+  };
+}
+async function enrichAiClubsLineupsAndTactics(ctx: any, f: any) {
+  if (!ctx || !f || isIntraSquad(f) || isLightFx(f)) return;
+  if (!provList().length || !aiCtx.getStore()?.ai || areAllProvidersAuthBlocked()) return;
+  const targetSides: Array<"home" | "away"> = [];
+  for (const s of ["home", "away"] as const) {
+    const tid = f[s];
+    if (!tid || ntTypeOfTid(tid)) continue;
+    if (isClubOwned(tid)) continue;
+    const hasManual = Boolean(db.lineups?.[lineupKey(f, tid, s)]);
+    if (!hasManual) targetSides.push(s);
+  }
+  if (!targetSides.length) return;
+
+  const sideSections: string[] = [];
+  for (const s of targetSides) {
+    const tid = f[s];
+    const oppSide = s === "home" ? "away" : "home";
+    const coach = ctx.coaches?.[s]?.coach || getCoachForTeam(tid);
+    const ownSq = squadOf(tid).filter((p) => p && isAvail(p, f.date, f.comp, tid) && !loanBusyWith(p.id, f.date, tid));
+    const fatCalc = computePlayerFatigue(tid, f);
+    const lim = getFixtureLegionLimit(f, tid);
+    const baseL = ctx.lineup[s] || {};
+    const listText = ownSq.slice(0, 28).map((p) => {
+      const en = Math.round(fatCalc.forPlayer(p.id)?.energy ?? 100);
+      const ovr = Math.round(Number(p.ovr || p.rating || 70));
+      const leg = isLegionnaire(p) ? ", ЛЕГ" : "";
+      const alts = normalizeAltPositions(p.altPositions, p.pos);
+      return `${p.id}|${p.name}|${p.pos}${alts.length ? "/" + alts.join(",") : ""}|OVR:${ovr}|Уст:${100 - en}%(энергия:${en}%)${leg}`;
+    }).join("\n");
+    sideSections.push(
+`СТОРОНА "${s}" — Клуб «${ctx.sides[s].name}» (${s === "home" ? "Дома" : "В гостях"} против «${ctx.sides[oppSide].name}»)
+Турнир: ${ctx.comp} · ${ctx.roundLabel || ""} · Таблица: ${ctx.tableStandings?.[s] || "нет"} (соперник: ${ctx.tableStandings?.[oppSide] || "нет"})
+Тренер: ${coach?.name || "Штаб"}, стиль: ${coach?.styleTitle || coach?.style || "сбалансированный"}, любимая схема: ${coach?.favoriteFormation || "4-3-3"}
+Базовая авто-схема: ${baseL.formation || "4-3-3"}, лимит легионеров на поле: ${lim?.onPitch ?? "без лимита"}, максимум замен: ${ctx.subRules?.maxSubs ?? 5}
+Доступные игроки (ID|Имя|Позиции|OVR|Энергия):
+${listText}`
+    );
+  }
+
+  const sys = `Ты — главный тренер и тактический аналитик футбольного клуба. Выбери оптимальный стартовый состав (11 игроков с 1 вратарём), скамейку запасных, схему, капитана и исполнителей стандартов, плановые замены и детальные тактические установки на матч для указанных команд без владельца. Строго используй ТОЛЬКО переданные ID игроков и соблюдай лимит легионеров и усталость (игроков с низкой энергией лучше беречь или менять во 2-м тайме). Верни ТОЛЬКО валидный JSON.`;
+  const user = `${sideSections.join("\n\n---\n\n")}
+
+Верни JSON с ключами только для запрошенных сторон (${targetSides.join(", ")}):
+{
+${targetSides.map((s) => `  "${s}": {
+    "formation": "4-2-3-1",
+    "starterIds": ["id1", "...11 ID..."],
+    "benchIds": ["id12", "...до 7-9 ID..."],
+    "roles": { "captain": "id", "penalty": "id", "freekickNear": "id", "freekickFar": "id", "freekickRight": "id", "freekickLeft": "id", "cornerRight": "id", "cornerLeft": "id" },
+    "plannedSubs": [{ "minute": 64, "outPid": "id_из_старта", "inPid": "id_со_скамейки", "condition": "any" }],
+    "tactics": "2-4 предложения: конкретный тактический план против этого соперника с учётом схемы и лидеров",
+    "speech": "1-3 предложения: мотивирующая речь главного тренера в раздевалке перед матчем",
+    "training": "1-2 предложения: предыгровая тренировочная установка"
+  }`).join(",\n")}
+}`;
+
+  try {
+    const raw: any = await llmJSON(sys, user, { json: true, task: "ai_club_tactics", temp: 0.55, max: 3500 });
+    if (!raw || typeof raw !== "object") return;
+    for (const s of targetSides) {
+      const gen = raw[s];
+      if (!gen || typeof gen !== "object") continue;
+      const tid = f[s];
+      const baseL = ctx.lineup[s] || {};
+      const candFm = /^\d+(?:-\d+){1,3}$/.test(String(gen.formation || "").trim())
+        ? String(gen.formation).trim()
+        : (baseL.formation || "4-3-3");
+      const ownIds = new Set(squadOf(tid).filter((p) => p && isAvail(p, f.date, f.comp, tid)).map((p) => p.id));
+      const llmStarters = Array.isArray(gen.starterIds)
+        ? [...new Set(gen.starterIds.map((x: any) => String(x || "").trim()).filter((id: string) => ownIds.has(id)))]
+        : [];
+      const llmBench = Array.isArray(gen.benchIds)
+        ? [...new Set(gen.benchIds.map((x: any) => String(x || "").trim()).filter((id: string) => ownIds.has(id) && !llmStarters.includes(id)))]
+        : [];
+      const mergedInput = {
+        formation: candFm,
+        starters: llmStarters.length >= 9 ? llmStarters : (baseL.starters || []),
+        bench: llmBench.length >= 3 ? llmBench : (baseL.bench || []),
+        roles: gen.roles && typeof gen.roles === "object" ? { ...(baseL.roles || {}), ...gen.roles } : (baseL.roles || {}),
+        plannedSubs: Array.isArray(gen.plannedSubs) && gen.plannedSubs.length ? gen.plannedSubs : (baseL.plannedSubs || []),
+        tactics: String(gen.tactics || "").trim() || baseL.tactics || "",
+        speech: String(gen.speech || "").trim() || baseL.speech || "",
+        training: String(gen.training || "").trim() || baseL.training || ""
+      };
+      const fixed: any = fixLineup(mergedInput, tid, f, false);
+      fixed.aiGenerated = true;
+      fixed.submitted = false;
+      ctx.lineup[s] = fixed;
+      ctx.roles[s] = fixed.roles || {};
+      for (const pid of [...(fixed.starters || []), ...(fixed.bench || [])]) {
+        const p = player(pid);
+        if (p) {
+          ctx.names[pid] = p.name;
+          ctx.pidSide[pid] = s;
+          ctx.pidTeam[pid] = tid;
+          ctx.pos[pid] = p.pos;
+          ctx.isLeg[pid] = isLegionnaire(p);
+          if (!ctx.positions) ctx.positions = {};
+          ctx.positions[pid] = playerPositions(p);
+          const lf = loanFromName(tid, pid);
+          if (lf) ctx.loan[pid] = lf;
+        }
+      }
+      const slotRes = assignFormationSlots(fixed.formation, fixed.starters, fixed.slots);
+      if (slotRes.entries.length === fixed.starters.length) {
+        fixed.starters = slotRes.entries.map((e: any) => e.pid);
+        fixed.slots = slotRes.entries.map((e: any) => ({ slot: e.slotPos, pid: e.pid }));
+      }
+      for (const entry of slotRes.entries) {
+        ctx.slotPos[entry.pid] = entry.slotPos;
+        ctx.slotFit[entry.pid] = entry.fit;
+      }
+      const fatCalc = computePlayerFatigue(tid, f);
+      ctx.fatigue[s] = {};
+      for (const pid of [...(fixed.starters || []), ...(fixed.bench || [])]) {
+        ctx.fatigue[s][pid] = fatCalc.forPlayer(pid);
+      }
+      ctx.matchBonuses[s] = buildMatchBonusImpact(getBonusesCtx(), f, tid, fixed);
+    }
+  } catch (err: any) {
+    console.warn("[ai_club_tactics] fallback to smart deterministic baseline:", err?.message || err);
+  }
+}
 function getLineup(f, tid, side?: "home" | "away", excludePids?: Set<string>) {
   const k = lineupKey(f, tid, side);
   const own = db.lineups[k];
-  const base = own || ((isIntraSquad(f) && side === "away")
+  if (own) {
+    return { ...fixLineup(own, tid, f, true, excludePids), submitted: true, aiGenerated: !!own.aiGenerated };
+  }
+  if (!isClubOwned(tid) && f && f.id) {
+    const aiBase = buildSmartAiBaselineLineup(f, tid, side, excludePids);
+    return { ...fixLineup(aiBase, tid, f, false, excludePids), submitted: false, aiGenerated: true };
+  }
+  const base = (isIntraSquad(f) && side === "away")
     ? { formation: db.tactics[tid]?.formation || "4-3-3", starters: [], bench: [], tactics: "", speech: "", training: "", plannedSubs: [] }
     : (db.tactics[tid]
       ? { formation: db.tactics[tid].formation || "4-3-3", starters: db.tactics[tid].starters || [], bench: db.tactics[tid].bench || [], slots: db.tactics[tid].slots, roles: db.tactics[tid].roles, tactics: "", speech: "", training: "", plannedSubs: [] }
-      : { formation: "4-3-3", tactics: "", speech: "", training: "", plannedSubs: [] }));
-  return { ...fixLineup(base, tid, f, !!own, excludePids), submitted: !!own };
+      : { formation: "4-3-3", tactics: "", speech: "", training: "", plannedSubs: [] });
+  return { ...fixLineup(base, tid, f, false, excludePids), submitted: false, aiGenerated: false };
 }
 function motivText(tid, f, displayName?: string) {
   const lbl = displayName || team(tid)?.name;
@@ -14555,6 +14949,7 @@ async function buildCtx(f) {
     isDerby: isDerbyBool,
     isRivalry: isRivalryBool
   });
+  await enrichAiClubsLineupsAndTactics(ctx, f);
   return ctx;
 }
 function playerRolesFor(roles: Record<string, string> | undefined, pid: string) {
@@ -17235,6 +17630,7 @@ function isTechDefeatEnabledForComp(compId?: string | null) {
 function techProblems(f, tid, side?: "home" | "away") {
   const out = [];
   if (!tid || !team(tid)) return out;
+  if (!isClubOwned(tid)) return out;
   if (isIntraSquad(f)) {
     const uniqCount = new Set([
       ...intraSquadClubPlayers(tid).map((p) => p.id),
@@ -17384,7 +17780,7 @@ async function runMatch(id, opts = {}) {
   const mfForCap = resolveMatchFormat(f);
   const tbForCap = resolveMatchTieBreakerRule(f);
   const baseCap = +db.settings.maxAiCalls || 6;
-  const minCapNeeded = (db.settings.chunks == 6 ? mfForCap.periodsCount * 2 : mfForCap.periodsCount) + (tbForCap.hasExtraTime ? tbForCap.extraPeriodsCount + 2 : 0) + 1;
+  const minCapNeeded = (db.settings.chunks == 6 ? mfForCap.periodsCount * 2 : mfForCap.periodsCount) + (tbForCap.hasExtraTime ? tbForCap.extraPeriodsCount + 2 : 0) + 2;
   const store = { ai: true, calls: 0, cap: Math.max(baseCap, minCapNeeded) };
   await aiCtx.run(store, async () => {
     const stillValid = () => {
@@ -21421,6 +21817,8 @@ var pubTeam = (t) => {
     logo: official.startsWith("/assets/") ? official : t.logo || official,
     colors: getTeamColors(t.name),
     parentTeamId: t.parentTeamId || null,
+    hasOwner: isClubOwned(t.id),
+    hasOwnerExplicit: typeof t.hasOwner === "boolean" ? t.hasOwner : null,
     coach,
     staff,
     budget: t.budget || 0,
@@ -21705,6 +22103,8 @@ app.post("/api/login", (req, res) => {
   const token = crypto3.randomBytes(20).toString("hex");
   db.sessions[token] = { ...s, at: Date.now() };
   if (s.role === "club" && s.teamId) {
+    const loggedTeam = team(s.teamId);
+    if (loggedTeam) loggedTeam.hasOwner = true;
     linkTelegramToClub(getAdsCtx(), s.teamId, req);
     recordClubActivity(s.teamId, { isLogin: true, immediateSave: true });
   }
@@ -22161,7 +22561,9 @@ app.get("/api/match/:id", async (req, res) => {
         const tid = f[s];
         const L = m.ctx.lineup[s];
         if (L) {
-          const canSeeTactics = canManageClubId(req.me, tid);
+          const sideOwned = isClubOwned(tid);
+          const sideAiGen = Boolean(L.aiGenerated || (!db.lineups?.[lineupKey(f, tid, s)] && !sideOwned));
+          const canSeeTactics = canManageClubId(req.me, tid) || (sideAiGen && !sideOwned && (f.status === "live" || f.status === "done"));
           const fmStr = L.formation || "4-3-3";
           const slotRes = assignFormationSlots(fmStr, L.starters || [], L.slots);
           const orderedIds = slotRes.entries.length === (L.starters || []).length
@@ -22170,6 +22572,8 @@ app.get("/api/match/:id", async (req, res) => {
           out.lineups[s] = {
             name: m.ctx.sides?.[s]?.name || (s === "home" ? HName : AName),
             logo: m.ctx.sides?.[s]?.logo || teamLogo(tid),
+            hasOwner: sideOwned,
+            aiGenerated: sideAiGen,
             formation: fmStr,
             roles: m.ctx.roles?.[s] || L.roles || {},
             roleNames: Object.fromEntries(
@@ -22274,7 +22678,9 @@ app.get("/api/match/:id", async (req, res) => {
       if (intra && s === "home") {
         for (const pid of [...(L.starters || []), ...(L.bench || [])]) usedHome.add(pid);
       }
-      const canSeeTactics = canManageClubId(req.me, tid);
+      const sideOwned = isClubOwned(tid);
+      const sideAiGen = Boolean(L.aiGenerated || (!db.lineups?.[lineupKey(f, tid, s)] && !sideOwned));
+      const canSeeTactics = canManageClubId(req.me, tid) || (sideAiGen && !sideOwned && (f.status === "live" || f.status === "done"));
       const slotRes = assignFormationSlots(L.formation || "4-3-3", L.starters || [], L.slots);
       const orderedIds = slotRes.entries.length === (L.starters || []).length
         ? slotRes.entries.map((e) => e.pid)
@@ -22283,6 +22689,8 @@ app.get("/api/match/:id", async (req, res) => {
       out.lineups[s] = {
         name: intra ? (s === "home" ? HName : AName) : (tm ? tm.name : tn(tid)),
         logo: teamLogo(tid),
+        hasOwner: sideOwned,
+        aiGenerated: sideAiGen,
         formation: L.formation || "4-3-3",
         roles: rolesObj,
         roleNames: Object.fromEntries(
@@ -27412,6 +27820,8 @@ app.get("/api/admin/participants", admin, (_req, res) => {
       activeSessionsCount: sessInfo.count,
       activityStatus,
       seasonSubmitted,
+      hasOwner: isClubOwned(t.id),
+      hasOwnerExplicit: typeof t.hasOwner === "boolean" ? t.hasOwner : null,
       squadCount: squadOf(t.id).length,
       rosterCount: rosterOf(t.id).length,
       totalScheduled,
@@ -27434,6 +27844,8 @@ app.get("/api/admin/participants", admin, (_req, res) => {
 
   const summary = {
     totalClubs: participants.length,
+    ownedClubsCount: participants.filter((p) => p.hasOwner).length,
+    aiClubsCount: participants.filter((p) => !p.hasOwner).length,
     withCodesCount: participants.filter((p) => Boolean(p.code)).length,
     onlineClubs: participants.filter((p) => p.onlineNow).length,
     totalSiteOnline: getTotalSiteOnline(),
@@ -27441,7 +27853,8 @@ app.get("/api/admin/participants", admin, (_req, res) => {
     idleCount: participants.filter((p) => p.activityStatus === "idle").length,
     inactiveCount: participants.filter((p) => p.activityStatus === "inactive").length,
     nextMatchSubmitted: participants.filter((p) => p.nextMatch?.submitted).length,
-    nextMatchMissing: participants.filter((p) => p.nextMatch && !p.nextMatch.submitted).length,
+    nextMatchMissing: participants.filter((p) => p.hasOwner && p.nextMatch && !p.nextMatch.submitted).length,
+    nextMatchAiAuto: participants.filter((p) => !p.hasOwner && p.nextMatch && !p.nextMatch.submitted).length,
     seasonSubmittedCount: participants.filter((p) => p.seasonSubmitted).length,
     season: curSeason,
     timeMode: activeMode,
@@ -28149,6 +28562,7 @@ app.post("/api/admin/telegram/link-club", admin, (req, res) => {
     const t = team(teamId);
     if (!t) return fail(res, "Клуб не найден");
     db.telegramClubLinks[tgKey] = t.id;
+    t.hasOwner = true;
     ensureOwnerProfile(getAdsCtx(), `club:${t.id}`, displayName || db.telegramUsers[tgKey].displayName, "", {
       tgId,
       username: db.telegramUsers[tgKey].username
@@ -28285,12 +28699,39 @@ app.post("/api/admin/team", admin, (req, res) => {
     city: b.city || "",
     stadium: b.stadium || "",
     lat: b.lat === "" || b.lat == null ? t.lat ?? null : +b.lat,
-    lon: b.lon === "" || b.lon == null ? t.lon ?? null : +b.lon
+    lon: b.lon === "" || b.lon == null ? t.lon ?? null : +b.lon,
+    ...(typeof b.hasOwner === "boolean" ? { hasOwner: b.hasOwner } : {})
   });
   if (isNew && t.budget == null) t.budget = comp === "europe" ? 1e7 : 5e5;
   ensureTeamCodes();
   save();
   res.json({ ok: 1, team: pubTeam(t) });
+});
+app.post("/api/admin/team-owner", admin, (req, res) => {
+  const tid = String(req.body?.teamId || "").trim();
+  const t = tid ? team(tid) : null;
+  if (!t) return fail(res, "Команда не найдена", 404);
+  if (ntTypeOfTid(t.id) || t.national || t.nationalForeign) {
+    return fail(res, "Сборные команды всегда управляются автоматически", 400);
+  }
+  const hasOwner = !!req.body?.hasOwner;
+  t.hasOwner = hasOwner;
+  if (!hasOwner && req.body?.clearSessions !== false) {
+    for (const [tok, sess] of Object.entries(db.sessions || {}) as [string, any][]) {
+      if (sess?.role === "club" && sess.teamId === t.id) {
+        delete db.sessions[tok];
+        pgDeleteSession(tok);
+      }
+    }
+  }
+  if (req.body?.propagateFamily) {
+    for (const fid of clubFamilyOf(t.id)) {
+      const ft = team(fid);
+      if (ft && ft.id !== t.id) ft.hasOwner = hasOwner;
+    }
+  }
+  save();
+  res.json({ ok: 1, team: pubTeam(t), hasOwner: isClubOwned(t.id) });
 });
 app.post("/api/admin/import", admin, async (req, res) => {
   const names = String(req.body.names || "").split(/[\n,;]+/).map((s) => s.trim()).filter(Boolean);
@@ -29375,6 +29816,7 @@ app.get("/api/admin/lineups/:fid", admin, (req, res) => {
     o[s] = {
       team: sideDisplayName(f, s),
       logo: teamLogo(f[s]),
+      hasOwner: isClubOwned(f[s]),
       ...L,
       startersRaw: L.starters,
       roleSummary: roleLabelsList,
@@ -34264,6 +34706,7 @@ function getLogisticsCtx(): AwayLogisticsServerContext {
     fail,
     uid,
     compName: (id: string) => db.comps?.find((c: any) => c.id === id)?.name || id,
+    isClubOwned,
   };
 }
 registerAwayLogisticsRoutes(app, getLogisticsCtx());
