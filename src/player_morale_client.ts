@@ -1,4 +1,4 @@
-/* Настроение футболистов и личные разговоры с игроками (1 раз за ТО, Adsgram #61793 с кликом, пауза 3 мин) */
+/* Настроение футболистов и личные разговоры с игроками (1 раз за ТО, Adsgram #62767 с кликом, пауза 3 мин) */
 
 declare global {
   interface Window {
@@ -153,10 +153,10 @@ export function renderTalkButtonHtml(
     return `<button type="button" class="btn sm pm-btn-talk done" disabled title="С этим игроком уже был разговор в текущее ТО (1 раз за ТО)">✓ Поговорили в ТО</button>`;
   }
   if (cdLeft > 0) {
-    return `<button type="button" class="btn sm pm-btn-talk wait" data-player-talk="${escHtml(player.id)}" data-talk-cd="1" disabled title="Перерыв 3 минуты между вызовами рекламы (#61793)">⏳ ${fmtMmSs(cdLeft)}</button>`;
+    return `<button type="button" class="btn sm pm-btn-talk wait" data-player-talk="${escHtml(player.id)}" data-talk-cd="1" disabled title="Перерыв 3 минуты между вызовами рекламы (#62767)">⏳ ${fmtMmSs(cdLeft)}</button>`;
   }
   const txt = opts?.compact ? "💬 Поговорить" : "💬 Поговорить";
-  return `<button type="button" class="btn sm pm-btn-talk" data-player-talk="${escHtml(player.id)}" title="Поговорить с игроком (1 раз за ТО · реклама #61793 с кликом · пауза 3 мин)">${txt}</button>`;
+  return `<button type="button" class="btn sm pm-btn-talk" data-player-talk="${escHtml(player.id)}" title="Поговорить с игроком (1 раз за ТО · реклама #62767 с кликом · пауза 3 мин)">${txt}</button>`;
 }
 
 export function renderClubMoraleBannerHtml(clubData: any): string {
@@ -198,7 +198,7 @@ export function renderClubMoraleBannerHtml(clubData: any): string {
         </div>
       </div>
       <div class="pm-cd-box ${cdLeft > 0 ? "wait" : ""}" id="pm_global_cd_pill">
-        ${cdLeft > 0 ? `⏳ Перерыв рекламы: ${fmtMmSs(cdLeft)}` : "✓ Разговор с игроком доступен (блок 61793 + клик)"}
+        ${cdLeft > 0 ? `⏳ Перерыв рекламы: ${fmtMmSs(cdLeft)}` : "✓ Разговор с игроком доступен (блок 62767 + клик)"}
       </div>
     </div>
   `;
@@ -218,7 +218,7 @@ export function bindCooldownTimers(
         bannerPill.textContent = `⏳ Перерыв рекламы: ${fmtMmSs(rem)}`;
       } else {
         bannerPill.classList.remove("wait");
-        bannerPill.textContent = "✓ Разговор с игроком доступен (блок 61793 + клик)";
+        bannerPill.textContent = "✓ Разговор с игроком доступен (блок 62767 + клик)";
       }
     }
     root.querySelectorAll<HTMLButtonElement>("button[data-player-talk]").forEach((btn) => {
@@ -363,7 +363,7 @@ export function openPlayerTalkModal(opts: {
         `
             : `
           <div style="padding:10px 12px;border-radius:8px;background:#fffbeb;border:1px solid #fcd34d;font-size:12px;color:#92400e;line-height:1.45;margin-bottom:12px">
-            <b>Условия беседы:</b> доступно <b>1 раз за ТО</b> для каждого игрока. Требуется просмотр рекламы Adsgram (блок <code>61793</code>) <b>обязательно с кликом по объявлению</b>. Перерыв между вызовами рекламы — <b>3 минуты</b>.
+            <b>Условия беседы:</b> доступно <b>1 раз за ТО</b> для каждого игрока. Требуется просмотр рекламы Adsgram (блок <code>62767</code>) <b>обязательно с кликом по объявлению</b>. Перерыв между вызовами рекламы — <b>3 минуты</b>.
             <div id="pt_cd_note" style="margin-top:4px;font-weight:700;${cdLeft > 0 ? "" : "display:none"}">
               ⏳ До следующего вызова рекламы осталось: <span id="pt_cd_val">${fmtMmSs(cdLeft)}</span>
             </div>
@@ -384,7 +384,7 @@ export function openPlayerTalkModal(opts: {
           <div class="row sp" style="margin-top:14px;gap:8px;flex-wrap:wrap">
             <button type="button" class="btn alt" id="pt_cancel">Отмена</button>
             <button type="button" class="btn" id="pt_submit" ${cdLeft > 0 ? "disabled" : ""}>
-              ${cdLeft > 0 ? `⏳ Перерыв (${fmtMmSs(cdLeft)})` : "📺 Реклама #61793 (с кликом) и поговорить"}
+              ${cdLeft > 0 ? `⏳ Перерыв (${fmtMmSs(cdLeft)})` : "📺 Реклама #62767 (с кликом) и поговорить"}
             </button>
           </div>
         `
@@ -440,7 +440,7 @@ export function openPlayerTalkModal(opts: {
           if (cdNote) cdNote.style.display = "none";
           if (submitBtn && !submitBtn.dataset.busy && !submitBtn.dataset.finished) {
             submitBtn.disabled = false;
-            submitBtn.textContent = "📺 Реклама #61793 (с кликом) и поговорить";
+            submitBtn.textContent = "📺 Реклама #62767 (с кликом) и поговорить";
           }
         }
       }, 1000);
@@ -462,12 +462,12 @@ export function openPlayerTalkModal(opts: {
 
           submitBtn.disabled = true;
           submitBtn.dataset.busy = "1";
-          submitBtn.textContent = "⏳ Показ рекламы #61793 (нужен клик)…";
+          submitBtn.textContent = "⏳ Показ рекламы #62767 (нужен клик)…";
 
           const adRes = await ext.runAdsgramBlock(
             "player_talk",
             `Разговор с игроком ${p.name}`,
-            "Для разговора посмотрите рекламу (блок 61793) и обязательно кликните по объявлению",
+            "Для разговора посмотрите рекламу (блок 62767) и обязательно кликните по объявлению",
             { teamId: tid, extraStartParams: { playerId: p.id } }
           );
 
@@ -493,14 +493,14 @@ export function openPlayerTalkModal(opts: {
             submitBtn.disabled = left > 0;
             submitBtn.textContent = left > 0
               ? `⏳ Перерыв (${fmtMmSs(left)})`
-              : "📺 Реклама #61793 (с кликом) и поговорить";
+              : "📺 Реклама #62767 (с кликом) и поговорить";
             return;
           }
 
-          if (adRes.blockId && String(adRes.blockId) !== "61793") {
-            toast("Неверный ID рекламного блока Adsgram (ожидается 61793)", true);
+          if (adRes.blockId && String(adRes.blockId) !== "62767") {
+            toast("Неверный ID рекламного блока Adsgram (ожидается 62767)", true);
             submitBtn.disabled = false;
-            submitBtn.textContent = "📺 Реклама #61793 (с кликом) и поговорить";
+            submitBtn.textContent = "📺 Реклама #62767 (с кликом) и поговорить";
             return;
           }
 
@@ -554,7 +554,7 @@ export function openPlayerTalkModal(opts: {
             submitBtn.disabled = left > 0;
             submitBtn.textContent = left > 0
               ? `⏳ Перерыв (${fmtMmSs(left)})`
-              : "📺 Реклама #61793 (с кликом) и поговорить";
+              : "📺 Реклама #62767 (с кликом) и поговорить";
           }
         };
       }

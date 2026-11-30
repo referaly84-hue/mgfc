@@ -21,7 +21,7 @@ export const ADSGRAM_BLOCKS: AdsgramBlockDef[] = [
     format: 'long',
     durationSec: 30,
     requiresClick: false,
-    defaultBlockId: '60557',
+    defaultBlockId: '62768',
     maxPerCycle: 10,
   },
   {
@@ -31,7 +31,7 @@ export const ADSGRAM_BLOCKS: AdsgramBlockDef[] = [
     format: 'short',
     durationSec: 5,
     requiresClick: false,
-    defaultBlockId: 'int-60559',
+    defaultBlockId: 'int-62781',
     maxPerCycle: 10,
   },
   {
@@ -41,7 +41,7 @@ export const ADSGRAM_BLOCKS: AdsgramBlockDef[] = [
     format: 'banner',
     durationSec: 5,
     requiresClick: false,
-    defaultBlockId: 'task-60558',
+    defaultBlockId: 'task-62778',
     maxPerCycle: 10,
   },
   {
@@ -51,7 +51,7 @@ export const ADSGRAM_BLOCKS: AdsgramBlockDef[] = [
     format: 'long',
     durationSec: 15,
     requiresClick: false,
-    defaultBlockId: '60560',
+    defaultBlockId: '62769',
     maxPerCycle: 30,
   },
   {
@@ -61,7 +61,7 @@ export const ADSGRAM_BLOCKS: AdsgramBlockDef[] = [
     format: 'click_long',
     durationSec: 30,
     requiresClick: true,
-    defaultBlockId: '60564',
+    defaultBlockId: '62771',
     maxPerCycle: 9,
   },
   {
@@ -71,7 +71,7 @@ export const ADSGRAM_BLOCKS: AdsgramBlockDef[] = [
     format: 'short',
     durationSec: 10,
     requiresClick: false,
-    defaultBlockId: 'int-60565',
+    defaultBlockId: 'int-62783',
     maxPerCycle: 30,
   },
   {
@@ -81,7 +81,7 @@ export const ADSGRAM_BLOCKS: AdsgramBlockDef[] = [
     format: 'long',
     durationSec: 15,
     requiresClick: false,
-    defaultBlockId: '61002',
+    defaultBlockId: '62777',
     maxPerCycle: 30,
   },
   {
@@ -91,7 +91,7 @@ export const ADSGRAM_BLOCKS: AdsgramBlockDef[] = [
     format: 'short',
     durationSec: 5,
     requiresClick: false,
-    defaultBlockId: 'int-61004',
+    defaultBlockId: 'int-62784',
     maxPerCycle: 30,
   },
   {
@@ -101,7 +101,7 @@ export const ADSGRAM_BLOCKS: AdsgramBlockDef[] = [
     format: 'short',
     durationSec: 5,
     requiresClick: false,
-    defaultBlockId: 'int-60561',
+    defaultBlockId: 'int-62782',
     maxPerCycle: 30,
   },
   {
@@ -111,7 +111,7 @@ export const ADSGRAM_BLOCKS: AdsgramBlockDef[] = [
     format: 'banner',
     durationSec: 5,
     requiresClick: false,
-    defaultBlockId: 'task-60562',
+    defaultBlockId: 'task-62780',
     maxPerCycle: 30,
   },
   {
@@ -121,7 +121,7 @@ export const ADSGRAM_BLOCKS: AdsgramBlockDef[] = [
     format: 'long',
     durationSec: 30,
     requiresClick: false,
-    defaultBlockId: '60563',
+    defaultBlockId: '62770',
     maxPerCycle: 30,
   },
   {
@@ -131,7 +131,7 @@ export const ADSGRAM_BLOCKS: AdsgramBlockDef[] = [
     format: 'short',
     durationSec: 10,
     requiresClick: false,
-    defaultBlockId: '60566',
+    defaultBlockId: '62772',
     maxPerCycle: 30,
   },
   {
@@ -141,7 +141,7 @@ export const ADSGRAM_BLOCKS: AdsgramBlockDef[] = [
     format: 'short',
     durationSec: 5,
     requiresClick: false,
-    defaultBlockId: 'int-60568',
+    defaultBlockId: 'int-62812',
     maxPerCycle: 30,
   },
   {
@@ -151,7 +151,7 @@ export const ADSGRAM_BLOCKS: AdsgramBlockDef[] = [
     format: 'short',
     durationSec: 10,
     requiresClick: false,
-    defaultBlockId: '60567',
+    defaultBlockId: '62773',
     maxPerCycle: 30,
   },
   {
@@ -161,7 +161,7 @@ export const ADSGRAM_BLOCKS: AdsgramBlockDef[] = [
     format: 'short',
     durationSec: 5,
     requiresClick: false,
-    defaultBlockId: 'int-60569',
+    defaultBlockId: 'int-62815',
     maxPerCycle: 30,
   },
   {
@@ -171,7 +171,7 @@ export const ADSGRAM_BLOCKS: AdsgramBlockDef[] = [
     format: 'short',
     durationSec: 10,
     requiresClick: false,
-    defaultBlockId: '60931',
+    defaultBlockId: '62774',
     maxPerCycle: 30,
   },
   {
@@ -181,7 +181,7 @@ export const ADSGRAM_BLOCKS: AdsgramBlockDef[] = [
     format: 'short',
     durationSec: 5,
     requiresClick: false,
-    defaultBlockId: 'int-60569',
+    defaultBlockId: 'int-62813',
     maxPerCycle: 30,
   },
   {
@@ -191,7 +191,7 @@ export const ADSGRAM_BLOCKS: AdsgramBlockDef[] = [
     format: 'short',
     durationSec: 10,
     requiresClick: false,
-    defaultBlockId: '60932',
+    defaultBlockId: '62775',
     maxPerCycle: 30,
   },
   {
@@ -201,7 +201,7 @@ export const ADSGRAM_BLOCKS: AdsgramBlockDef[] = [
     format: 'short',
     durationSec: 5,
     requiresClick: false,
-    defaultBlockId: 'int-60925',
+    defaultBlockId: 'int-62815',
     maxPerCycle: 30,
   },
   {
@@ -211,7 +211,7 @@ export const ADSGRAM_BLOCKS: AdsgramBlockDef[] = [
     format: 'short',
     durationSec: 5,
     requiresClick: false,
-    defaultBlockId: 'int-60570',
+    defaultBlockId: 'int-62814',
     maxPerCycle: 50,
   },
   {
@@ -221,7 +221,7 @@ export const ADSGRAM_BLOCKS: AdsgramBlockDef[] = [
     format: 'short',
     durationSec: 5,
     requiresClick: false,
-    defaultBlockId: 'int-61173',
+    defaultBlockId: 'int-62816',
     maxPerCycle: 100,
   },
   {
@@ -231,7 +231,7 @@ export const ADSGRAM_BLOCKS: AdsgramBlockDef[] = [
     format: 'click_long',
     durationSec: 15,
     requiresClick: true,
-    defaultBlockId: '61793',
+    defaultBlockId: '62767',
     maxPerCycle: 100,
   },
 ];
@@ -291,7 +291,7 @@ export const SPONSORS: SponsorConfig[] = [
 const CYCLE_MS = 24 * 60 * 60 * 1000;
 const AD_COOLDOWN_MS = 2 * 60 * 1000;
 const TRANSFER_COOLDOWN_MS = 60 * 1000;
-export const PLAYER_TALK_REQUIRED_BLOCK_ID = '61793';
+export const PLAYER_TALK_REQUIRED_BLOCK_ID = '62767';
 export const PLAYER_TALK_COOLDOWN_MS = 3 * 60 * 1000;
 const FRIENDLY_BREAK_LIMIT = 9;
 const STARTER_COINS = 5;
@@ -5401,7 +5401,7 @@ export function registerAdsAndPredictionsRoutes(app: Express, ctx: AdServerConte
         ctx.save();
       }
       getMemBlockCounter(s.blockKey).errors += 1;
-      bumpErrorReason(s.blockKey === 'player_talk' ? 'Просмотр блока 61793 без клика' : 'Не завершён клик/показ рекламного предложения');
+      bumpErrorReason(s.blockKey === 'player_talk' ? `Просмотр блока ${PLAYER_TALK_REQUIRED_BLOCK_ID} без клика` : 'Не завершён клик/показ рекламного предложения');
       pushAdEvent(ctx, { type: 'error', blockKey: s.blockKey, blockId: s.blockId, actorKey: s.actorKey, tgId: s.tgId, durationMs, detail: 'Не зафиксирован обязательный клик по рекламе' });
       recordAdFailure(ctx, {
         stage: 'complete',
@@ -5414,13 +5414,13 @@ export function registerAdsAndPredictionsRoutes(app: Express, ctx: AdServerConte
         durationMs,
         requiresClick: true,
         clicked: false,
-        detail: s.blockKey === 'player_talk' ? 'Просмотр блока #61793 без обязательного клика' : 'Не зафиксирован обязательный клик по рекламе',
+        detail: s.blockKey === 'player_talk' ? `Просмотр блока #${PLAYER_TALK_REQUIRED_BLOCK_ID} без обязательного клика` : 'Не зафиксирован обязательный клик по рекламе',
       });
       adSessions.delete(token);
       return ctx.fail(
         res,
         s.blockKey === 'player_talk'
-          ? 'Клик по рекламе (#61793) не зафиксирован! Для разговора с игроком обязательно перейдите/кликните по объявлению. Следующая попытка через 3 минуты.'
+          ? `Клик по рекламе (#${PLAYER_TALK_REQUIRED_BLOCK_ID}) не зафиксирован! Для разговора с игроком обязательно перейдите/кликните по объявлению. Следующая попытка через 3 минуты.`
           : 'Необходимо кликнуть и полностью завершить показ рекламного предложения.'
       );
     }
@@ -6756,7 +6756,7 @@ export function registerAdsAndPredictionsRoutes(app: Express, ctx: AdServerConte
         case 'nt_u21_vote_opp': return '+1 голос сопернику U21';
         case 'interview_ask': return 'Вопрос игроку (5/матч)';
         case 'transfer_request': return 'Заявка на трансфер';
-        case 'player_talk': return 'Разговор с игроком (1/ТО · #61793)';
+        case 'player_talk': return `Разговор с игроком (1/ТО · #${PLAYER_TALK_REQUIRED_BLOCK_ID})`;
         default: return '—';
       }
     };

@@ -1342,9 +1342,9 @@ export async function runAdsgramBlock(
     }).catch(() => {});
   };
 
-  if (blockKey === 'player_talk' && blockId !== '61793') {
-    cancelSession('error', `Неверный Block ID: ${blockId || blockKey} (требуется 61793)`);
-    toast(`Для разговора с игроком требуется рекламный блок Adsgram #61793 (получен ${blockId || '—'}).`, true);
+  if (blockKey === 'player_talk' && blockId !== '62767') {
+    cancelSession('error', `Неверный Block ID: ${blockId || blockKey} (требуется 62767)`);
+    toast(`Для разговора с игроком требуется рекламный блок Adsgram #62767 (получен ${blockId || '—'}).`, true);
     return null;
   }
 
@@ -4053,7 +4053,7 @@ export function renderAdminAdsSettingsHtml(ov: any, e: (s: any) => string): stri
   return `
     <div class="panel" style="margin-top:16px">
       <h3>Рекламная сеть Adsgram (отдельный Block ID для каждой кнопки)</h3>
-      <p class="small muted" style="margin:0 0 10px">Укажите реальные Block ID из личного кабинета Adsgram: числовой ID (<code>60557</code> — Reward), <code>int-12345</code> (Interstitial) или <code>task-12345</code> (Task). По правилам Adsgram на одно Mini App допускается не более 1 блока типа Task — один и тот же <code>task-...</code> можно указать в обоих полях для баннерных заданий.</p>
+      <p class="small muted" style="margin:0 0 10px">Укажите реальные Block ID из личного кабинета Adsgram: числовой ID (<code>62768</code> — Reward), <code>int-12345</code> (Interstitial) или <code>task-12345</code> (Task). По правилам Adsgram на одно Mini App допускается не более 1 блока типа Task — один и тот же <code>task-...</code> можно указать в обоих полях для баннерных заданий.</p>
       <div class="grid g2">
         ${defs.map((d: any) => {
           const curVal = String(blocks[d.key] || d.defaultBlockId);
@@ -4649,7 +4649,7 @@ export async function renderAdminAdsTab(ab: HTMLElement, ov: any, _reloadAdmin: 
         <div class="panel">
           <h3 style="margin:0 0 6px">Управление Block ID и проверкой Adsgram</h3>
           <p class="small muted" style="margin:0 0 14px">
-            Формат ID в Adsgram: число (<code>60557</code>) — длинная Reward-реклама; <code>int-...</code> — короткий Interstitial; <code>task-...</code> — карточка Task (не более 1 уникального Task-блока на приложение!).
+            Формат ID в Adsgram: число (<code>62768</code>) — длинная Reward-реклама; <code>int-...</code> — короткий Interstitial; <code>task-...</code> — карточка Task (не более 1 уникального Task-блока на приложение!).
           </p>
 
           ${categories.map((cat) => {
