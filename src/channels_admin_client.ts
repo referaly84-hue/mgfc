@@ -47,7 +47,7 @@ const CH_STATE: ChannelsUiState = {
 
 const RULE_LABELS: Array<{ key: string; title: string; desc: string; forChannels?: ChannelId[] }> = [
   { key: "schedule0001", title: "Расписание тура в 00:01 МСК", desc: "Карточка с временем матчей на день" },
-  { key: "nightlyShow0001", title: "Телепрограмма в 00:01 МСК (10–15 мин)", desc: "Ежедневный студийный разбор экспертов (~100 реплик, ставки, анализ) в Матч ТВ", forChannels: ["matchtv"] },
+  { key: "nightlyShow0001", title: "Афиша (00:01) и телепрограмма (00:05 МСК)", desc: "В 00:01 уникальная афиша и превью, в 00:05 запуск шоу (115–150 реплик, разбор моментов, сегодняшний тур и прогнозы счёта) в Матч ТВ", forChannels: ["matchtv"] },
   { key: "teamOfRound", title: "Сборная тура", desc: "Тактическое поле 4-3-3 + MVP и тренер сразу после тура", forChannels: ["matchtv", "rpl", "fnl", "cup", "personal_bot"] },
   { key: "teamOfMonth", title: "Сборная месяца", desc: "Итоги календарного месяца автоматически", forChannels: ["matchtv", "rpl", "fnl", "cup", "personal_bot"] },
   { key: "standingsAfterTour", title: "Турнирная таблица после тура", desc: "Обновлённая таблица сразу по окончании тура", forChannels: ["matchtv", "rpl", "fnl", "cup", "personal_bot"] },

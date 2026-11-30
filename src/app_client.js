@@ -3669,13 +3669,17 @@ async function pgHome(app) {
     <div class="row sp" style="gap:12px;flex-wrap:wrap">
       <div>
         <div class="row" style="gap:8px;margin-bottom:4px">
-          ${mtv.active ? '<span class="tag live">🔴 В ЭФИРЕ МАТЧ ТВ</span>' : '<span class="tag" style="background:#1e293b;color:#fde047;border-color:#334155">📺 МАТЧ ТВ · 00:01 МСК</span>'}
-          ${mtv.hasEpisode ? `<span class="small" style="color:#cbd5e1">Выпуск №${e(mtv.episodeNumber)} · ${e(mtv.replicaCount || 100)} реплик · ${Math.floor(Number(mtv.durationSec || 720) / 60)} мин</span>` : '<span class="small" style="color:#cbd5e1">Ежедневная студия (10–15 мин)</span>'}
+          ${mtv.active
+            ? '<span class="tag live">🔴 В ЭФИРЕ МАТЧ ТВ</span>'
+            : mtv.posterPending
+              ? '<span class="tag" style="background:#b45309;color:#fef08a;border-color:#d97706">🖼️ АФИША 00:01 · СТАРТ В 00:05 МСК</span>'
+              : '<span class="tag" style="background:#1e293b;color:#fde047;border-color:#334155">📺 МАТЧ ТВ · 00:01 афиша · 00:05 эфир</span>'}
+          ${mtv.hasEpisode ? `<span class="small" style="color:#cbd5e1">Выпуск №${e(mtv.episodeNumber)} · ${e(mtv.replicaCount || 130)} реплик · ${Math.floor(Number(mtv.durationSec || 750) / 60)} мин</span>` : '<span class="small" style="color:#cbd5e1">Ежедневная студия (10–15 мин)</span>'}
         </div>
-        <div style="font:700 16px Unbounded,sans-serif;color:#fff">${e(mtv.title || '«Ночной разбор» на Матч ТВ — каждый день в 00:01 МСК')}</div>
-        <div class="small" style="color:#cbd5e1;margin-top:3px">${mtv.active && mtv.currentSpeaker ? `Сейчас в студии говорит: <b>${e(mtv.currentSpeaker)}</b> (${e(mtv.currentActTitle || '')})` : 'Российские эксперты разбирают матчи РПЛ, ФНЛ и Кубка, игроков, трансферы и делают ставки.'}</div>
+        <div style="font:700 16px Unbounded,sans-serif;color:#fff">${e(mtv.title || '«Ночной разбор» на Матч ТВ — афиша в 00:01, эфир в 00:05 МСК')}</div>
+        <div class="small" style="color:#cbd5e1;margin-top:3px">${mtv.active && mtv.currentSpeaker ? `Сейчас в студии говорит: <b>${e(mtv.currentSpeaker)}</b> (${e(mtv.currentActTitle || '')})` : mtv.dedicationTitle ? `${e(mtv.dedicationTitle)} · Разбор моментов, сегодняшний тур и прогнозы счёта.` : 'Эксперты разбирают моменты сыгранного дня, сегодняшний тур и строят прогнозы счёта (без кэфов).'}</div>
       </div>
-      <a href="#/tv" class="btn" style="background:#dc2626;color:#fff;white-space:nowrap">${mtv.active ? 'Смотреть прямой эфир →' : 'Открыть программу →'}</a>
+      <a href="#/tv" class="btn" style="background:#dc2626;color:#fff;white-space:nowrap">${mtv.active ? 'Смотреть прямой эфир →' : mtv.posterPending ? 'Смотреть афишу →' : 'Открыть программу →'}</a>
     </div>
   </div>`;
 
