@@ -11,7 +11,10 @@ import {
   buildVarPauseCommentaryBeat as buildRichVarBeat,
   buildCommentatorPromptBlock,
   pickCommentatorPassLine,
-  pickRealisticFoulLine
+  pickRealisticFoulLine,
+  pickFallbackAttackEventText,
+  inflectRuPerson,
+  inflectRuClub
 } from "./src/broadcast_engine.ts";
 import {
   PRESET_FOREIGN_NATIONAL_TEAMS,
@@ -7457,7 +7460,7 @@ try {
 ═══ РАЗДЕЛ 1: ГОЛЫ, ОПАСНЫЕ МОМЕНТЫ, ОТМЕНА ГОЛА И СЧЁТ (СТРОГО!) ═══
 • Движок подсчитывает счёт, бомбардиров и статистику ИСКЛЮЧИТЕЛЬНО по событиям с "type": "goal" или "type": "own_goal".
 • Гол засчитан = ОБЯЗАТЕЛЬНО отдельное событие "type": "goal" (или "own_goal" при автоголе), после чего счёт на табло меняется (+1). В событии "goal" в "team" указывай забившую команду, в "players" — [автор гола] или [автор гола, ассистент]. В "own_goal" в "team" указывай команду, В ПОЛЬЗУ КОТОРОЙ засчитан гол (кому прибавляется +1 на табло), а в "players" — [игрок, срезавший мяч в свои ворота].
-• Если гола НЕТ (удар отбит вратарём, заблокирован, прошёл мимо, попал в штангу/перекладину) — ЗАПРЕЩЕНО писать в тексте «ГОЛ!», «мяч в сетке!», «счёт открыт», «1:0» и т.п. В самом событии "shot", "freekick" или "penalty" описывай только сам удар без иллюзии гола, а сразу следом в той же минуте (через 2–5 секунд) ставь точный исход отдельным событием: "goal" / "own_goal" (если забит), "save" (если спас вратарь), "miss" (если мимо/выше), "post" (если каркас ворот) или "tackle" (если заблокировали).
+• Если гола НЕТ (удар отбит вратарём, заблокирован, прошёл мимо, попал в штангу/перекладину) — ЗАПРЕЩЕНО писать в тексте «ГОЛ!», «мяч в сетке!», «счёт открыт», «1:0» и т.п. В самом событии "shot", "freekick" или "penalty" строго ЗАПРЕЩЕНО спойлерить исход («во вратаря», «по центру», «выше створа», «мимо»): описывай только замах, сам удар и полёт мяча, сохраняя интригу, а через 3–5 игровых секунд ставь точный исход отдельным событием: "goal" / "own_goal" (если забит), "save" (если спас вратарь), "miss" (если мимо/выше), "post" (если каркас ворот) или "tackle" (если заблокировали).
 • Если мяч попал в ворота, но гол ОТМЕНЁН / НЕ ЗАСЧИТАН (офсайд, фол, игра рукой, отмена после VAR) — НИ В КОЕМ СЛУЧАЕ не ставь этому эпизоду "type": "goal" или "own_goal"! Оформляй такой эпизод через "shot" / "highlight" -> "var" / "offside" / "foul" и ПРЯМО и ОДНОЗНАЧНО пиши в тексте: «ГОЛ ОТМЕНЁН!» или «ГОЛ НЕ ЗАСЧИТАН!» с указанием причины и того, что счёт остался прежним (например: «Счёт остаётся 0:0!»).
 • Строгое соответствие счёта: во всех репликах ("goal", "halftime", "fulltime", "crowd", "tactical_note") называй ТОЛЬКО реальный счёт по уже случившимся событиям "goal"/"own_goal" и ТОЛЬКО их реальных авторов. Если голов не было — счёт 0:0, не выдумывай голы задним числом!
 
@@ -15685,6 +15688,7 @@ function isComplexVarText(txt: string) {
   const s = String(txt || "");
   return /(?:монит|экран|бровк|лини[ияюей]|миллиметр|погранич|сложн|спорн|красн|удален|пенальти|рукой|игр[аеу]\s+рукой|долг|затягива|офсайд|напряжен)/i.test(s);
 }
+var SHOT_OUTCOME_TYPES = new Set(["goal", "own_goal", "save", "miss", "post", "tackle", "var", "offside", "highlight"]);
 function computeLiveEventDelayMs(e: any, nx: any, settings: any) {
   if (!nx) return 1500;
   const secPerMin = Math.max(0.5, Number(settings?.secPerMin) || 7);
@@ -15708,6 +15712,26 @@ function computeLiveEventDelayMs(e: any, nx: any, settings: any) {
       const varMax = Math.round((complex ? 36000 : 24000) * scale);
       const varScaled = dm * secPerMin * 1e3 * (complex ? 1.25 : 1.1);
       d = clamp(Math.max(varFloor, varScaled), varFloor, varMax);
+    }
+  } else {
+    // Keep genuine broadcast suspense between key anticipatory actions and their resolution even at high speed (e.g. secPerMin=0.5)
+    const suspenseScale = clamp(secPerMin / 7, 0.35, 1.8);
+    if (e.type === "shot" && SHOT_OUTCOME_TYPES.has(nx.type)) {
+      const isBigShot = Number(e.xg || 0) >= 0.25 || /пенальти|точк|один\s+на\s+один|выход|девятк|под\s+перекладин/i.test(e.text || "");
+      const target = Math.round((isBigShot ? 3600 : 2700) * suspenseScale);
+      d = Math.max(d, clamp(target, isBigShot ? 2100 : 1650, isBigShot ? 5200 : 4000));
+    } else if (e.type === "penalty" && ["shot", "goal", "own_goal", "save", "miss", "post"].includes(nx.type)) {
+      const target = Math.round(3200 * suspenseScale);
+      d = Math.max(d, clamp(target, 1900, 4600));
+    } else if ((e.type === "highlight" || e.type === "freekick" || e.type === "corner") && ["shot", "goal", "own_goal", "save", "miss", "post", "var", "offside", "penalty"].includes(nx.type) && dm <= 1.2) {
+      const target = Math.round(2300 * suspenseScale);
+      d = Math.max(d, clamp(target, 1350, 3500));
+    } else if (e.type === "foul" && (nx.type === "red" || nx.type === "penalty")) {
+      const target = Math.round(2200 * suspenseScale);
+      d = Math.max(d, clamp(target, 1300, 3200));
+    } else if (e.type === "foul" && nx.type === "yellow") {
+      const target = Math.round(1450 * suspenseScale);
+      d = Math.max(d, clamp(target, 950, 2200));
     }
   }
   if (e.type === "halftime") d = Math.max(d, (Number(settings?.breakSec) || 60) * 1e3);
@@ -16342,8 +16366,13 @@ function fakePeriod(a, b, ctx, prev) {
   const leadShort = booth?.lead?.shortName || "Комментатор";
   const coShort = booth?.duo && booth?.co ? booth.co.shortName : null;
   const discProf = ctx?.disciplinaryProfile || buildDisciplinaryProfile(ctx, !!ctx?.isDerby, !!ctx?.isRivalry, !!ctx?.isFinal);
-  const factPool: string[] = Array.isArray(ctx?.broadcastFacts) ? [...ctx.broadcastFacts] : [];
-  let factIdx = a > 1 ? Math.min(2, factPool.length) : 0;
+  const factPoolRaw: string[] = Array.isArray(ctx?.broadcastFacts) ? [...ctx.broadcastFacts] : [];
+  const usedFactTexts = new Set((prev || []).filter((pe) => pe?.type === "fact").map((pe) => String(pe.text || "")));
+  const factPool = factPoolRaw.filter((ft) => !usedFactTexts.has(ft));
+  let factIdx = 0;
+  let prevVarScenes = (prev || []).filter((pe) => pe?.type === "var" || pe?.type === "penalty" || pe?.disallowedGoal).length;
+  let halfVarScenes = 0;
+  const recentPassIdxRef: { last?: number } = {};
   const spanFrac = clamp((b - a + 1) / 45, 0.2, 1.6);
   const touchlineCardRoll = R();
   const touchlineWarnRoll = R();
@@ -16389,7 +16418,7 @@ function fakePeriod(a, b, ctx, prev) {
     ev.push(o);
   };
   if (a === 1) {
-    push(-3, 0, "none", "commentator_intro", [], `${booth.duo ? `В эфире дуэт комментаторов ${booth.label}!` : `У микрофона ${booth.lead.name}.`} ${ctx.sides.home.name} принимает ${ctx.sides.away.name} — всё готово к стартовому свистку.`);
+    push(-3, 0, "none", "commentator_intro", [], `${booth.duo ? `В эфире дуэт комментаторов — ${booth.label}!` : `У микрофона ${booth.lead.name}.`} ${ctx.sides.home.name} принимает ${ctx.sides.away.name} — всё готово к стартовому свистку.`);
     if (factIdx < factPool.length) {
       push(-1, 20, "none", "fact", [], factPool[factIdx++], { speaker: coShort || leadShort });
     }
@@ -16457,11 +16486,15 @@ function fakePeriod(a, b, ctx, prev) {
         onPitch[sideKey].delete(ps.outPid);
         onPitch[sideKey].add(ps.inPid);
         subbedIn.add(ps.inPid);
-        push(m, 2, sideKey, "sub", [ps.inPid, ps.outPid], `Перестановка у ${ctx.sides[sideKey].name}: ${ctx.names[ps.inPid]} меняет ${ctx.names[ps.outPid]} по плану штаба.`);
+        push(m, 2, sideKey, "sub", [ps.inPid, ps.outPid], `Перестановка у ${inflectRuClub(ctx.sides[sideKey].name, "gen")}: ${ctx.names[ps.inPid]} меняет ${inflectRuPerson(ctx.names[ps.outPid], "acc")} по плану штаба.`);
       }
     }
     const s = hold, o = s === "home" ? "away" : "home", P = onP(s), Q = onP(o);
     if (!P.length || !Q.length) continue;
+    const outP = P.filter((p) => GROUP[ctx.pos[p]] !== "gk");
+    const outQ = Q.filter((p) => GROUP[ctx.pos[p]] !== "gk");
+    const fieldP = outP.length ? outP : P;
+    const fieldQ = outQ.length ? outQ : Q;
 
     const fitnessS = ctx.coaches?.[s]?.fitnessBonus || 1.0;
     const fatMapS = ctx.fatigue?.[s] || {};
@@ -16486,9 +16519,11 @@ function fakePeriod(a, b, ctx, prev) {
     const baseSwitchProb = 0.28 * Math.min(1.65, Math.max(0.6, errFactor)) * classPossFactor;
     if (R() < baseSwitchProb) hold = hold === "home" ? "away" : "home";
 
-    const p1 = pick(P), p2 = pick(P);
-    if (m % 2 === 1 || R() < 0.65) {
-      push(m, 5, s, "pass", [p1, p2], pickCommentatorPassLine(leadId, ctx.names[p1], ctx.names[p2], ctx.sides[s].name, ctx.sides[o].name, R()));
+    const p1 = pick(fieldP);
+    const p2Pool = fieldP.filter((p) => p !== p1);
+    const p2 = p2Pool.length ? pick(p2Pool) : p1;
+    if (p2 !== p1 && (m % 2 === 1 || R() < 0.65)) {
+      push(m, 5, s, "pass", [p1, p2], pickCommentatorPassLine(leadId, ctx.names[p1], ctx.names[p2], ctx.sides[s].name, ctx.sides[o].name, R(), recentPassIdxRef));
     }
     const r = R();
 
@@ -16499,26 +16534,32 @@ function fakePeriod(a, b, ctx, prev) {
     };
     const shotThreshold = 0.13 * classAttackFactor;
     if (r < shotThreshold) {
-      const outfieldP = P.filter((p) => GROUP[ctx.pos[p]] !== "gk");
-      const bonusShooters = outfieldP.filter((p) => (bonusS?.playerBonusesByPid?.[p] || []).some((pb) => ["goal", "brace", "goal_or_assist"].includes(pb.condition)));
-      const sh = (bonusShooters.length && R() < 0.38) ? pick(bonusShooters) : (pick(outfieldP) || P[0]);
+      const bonusShooters = fieldP.filter((p) => (bonusS?.playerBonusesByPid?.[p] || []).some((pb) => ["goal", "brace", "goal_or_assist"].includes(pb.condition)));
+      const sh = (bonusShooters.length && R() < 0.38) ? pick(bonusShooters) : pick(fieldP);
       const gk = Q.find((p) => ctx.pos[p] === "ВР") || null;
       const x = +(0.04 + R() * 0.25 * Math.max(0.75, Math.min(1.3, 1 + tierGap * 0.07))).toFixed(2);
-      push(m, 20, s, "shot", [sh], `${ctx.names[sh]} находит коридор для удара — плотно прикладывается с линии штрафной!`, { xg: x });
+      push(m, 20, s, "shot", [sh], pickFallbackAttackEventText("shot", { p1: ctx.names[sh], tName: ctx.sides[s].name, oppName: ctx.sides[o].name, rVal: R() }), { xg: x });
       const q2 = R();
       const goalThreshold = 0.22 * classGoalFactor;
       if (q2 < goalThreshold) {
-        push(m, 23, s, "goal", [sh, p2 !== sh ? p2 : p1], `ГОЛ! ${ctx.names[sh]} переигрывает ${gk ? ctx.names[gk] : "вратаря"} — мяч в сетке, ${score[0] + (s === "home" ? 1 : 0)}:${score[1] + (s === "away" ? 1 : 0)}!`);
-        if (isGoldenGoalMode) { goldenGoalScored = true; goldenGoalMin = m; goldenGoalSec = 23; break; }
-      } else if (q2 < 0.6 && gk) {
-        push(m, 23, o, "save", [gk, sh], `${ctx.names[gk]} в броске дотягивается до мяча и переводит его в сторону от штанги!`);
+        const nextSc = `${score[0] + (s === "home" ? 1 : 0)}:${score[1] + (s === "away" ? 1 : 0)}`;
+        const assistPid = p2 !== sh ? p2 : (p1 !== sh ? p1 : null);
+        const gPlayers = assistPid ? [sh, assistPid] : [sh];
+        push(m, 24, s, "goal", gPlayers, pickFallbackAttackEventText("goal", { p1: ctx.names[sh], p2: gk ? ctx.names[gk] : null, tName: ctx.sides[s].name, scoreText: nextSc, rVal: R() }));
+        if (isGoldenGoalMode) { goldenGoalScored = true; goldenGoalMin = m; goldenGoalSec = 24; break; }
+      } else if (q2 < 0.58 && gk) {
+        push(m, 24, o, "save", [gk, sh], pickFallbackAttackEventText("save", { p1: ctx.names[gk], p2: ctx.names[sh], rVal: R() }));
+      } else if (q2 < 0.67) {
+        push(m, 24, s, "post", [sh], pickFallbackAttackEventText("post", { p1: ctx.names[sh], p2: gk ? ctx.names[gk] : null, rVal: R() }));
       } else {
-        push(m, 23, s, "miss", [sh], `Мяч пролетает рядом со стойкой — ${ctx.names[sh]} досадливо разводит руками.`);
+        push(m, 24, s, "miss", [sh], pickFallbackAttackEventText("miss", { p1: ctx.names[sh], p2: gk ? ctx.names[gk] : null, rVal: R() }));
       }
     } else if (r < 0.31) {
       // Realistic fouls: mostly light routine fouls with NO card (~82-85%), occasional verbal warning, ~14-18% yellow, genuinely rare red
-      const f = pick(Q), v = pick(P);
+      const f = pick(fieldQ), v = pick(fieldP);
       const fName = ctx.names[f], vName = ctx.names[v];
+      const fAcc = inflectRuPerson(fName, "acc");
+      const fDat = inflectRuPerson(fName, "dat");
       const fRolled = R();
       const isYellow = !noCardsCond && fRolled < discProf.yellowOnFoulProb && !rcSet.has(fName);
       const isDirectRed = !noCardsCond && !isYellow && rcSet.size === 0 && fRolled > 1 - discProf.allowStraightRedRate && m > 25;
@@ -16527,70 +16568,83 @@ function fakePeriod(a, b, ctx, prev) {
         rcSet.add(fName);
         off.add(fName);
         onPitch[o].delete(f);
-        push(m, 45, o, "red", [f], `Удаление! ${fName} пошёл в слишком опасный стык прямой ногой — красная карточка.`);
+        push(m, 45, o, "red", [f], `Удаление! ${fName} пошёл в слишком опасный стык прямой ногой — красная карточка!`);
       } else if (isYellow) {
         if (ycSet.has(fName)) {
           rcSet.add(fName);
           off.add(fName);
           onPitch[o].delete(f);
-          push(m, 45, o, "yellow", [f], `Вторая жёлтая карточка ${fName} за срыв атаки!`);
-          push(m, 48, o, "red", [f], `И это удаление! ${fName} оставляет ${ctx.sides[o].name} вдесятером.`);
+          push(m, 45, o, "yellow", [f], `Вторая жёлтая карточка ${fDat} за срыв атаки!`);
+          push(m, 48, o, "red", [f], `И это удаление! ${fName} оставляет ${inflectRuClub(ctx.sides[o].name, "acc")} вдесятером.`);
         } else {
           ycSet.add(fName);
-          push(m, 45, o, "yellow", [f], `Жёлтая карточка ${fName} — арбитр посчитал нарушение достойным предупреждения.`);
+          push(m, 45, o, "yellow", [f], `Жёлтая карточка ${fDat} — арбитр посчитал нарушение достойным предупреждения.`);
         }
       } else if (R() < 0.22) {
-        push(m, 43, o, "verbal_warning", [f], `Судья обходится без карточки, но строго указывает ${fName}: в следующий раз будет предупреждение.`);
+        push(m, 43, o, "verbal_warning", [f], `Судья обходится без карточки, но строго указывает ${fDat}: в следующий раз будет предупреждение.`);
       }
       const fkTaker = onPitchTaker("freekickNear") || onPitchTaker("freekickRight") || onPitchTaker("freekickLeft") || onPitchTaker("freekickFar");
       if (fkTaker && R() < 0.3) {
-        push(m, 50, s, "freekick", [fkTaker], `${ctx.names[fkTaker]} устанавливает мяч для стандартного положения.`);
+        push(m, 50, s, "freekick", [fkTaker], pickFallbackAttackEventText("freekick", { p1: ctx.names[fkTaker], oppName: ctx.sides[o].name, rVal: R() }));
       }
     } else if (r < 0.38) {
       const isRight = R() < 0.5;
       const cTaker = onPitchTaker(isRight ? "cornerRight" : "cornerLeft") || onPitchTaker(isRight ? "cornerLeft" : "cornerRight");
       if (cTaker) {
-        push(m, 35, s, "corner", [cTaker], `${ctx.names[cTaker]} идёт к угловому флажку на ${isRight ? "правом" : "левом"} фланге — ${ctx.sides[o].name} разбирает игроков в штрафной.`);
+        push(m, 35, s, "corner", [cTaker], pickFallbackAttackEventText("corner", { p1: ctx.names[cTaker], tName: ctx.sides[s].name, oppName: ctx.sides[o].name, isRight, rVal: R() }));
       } else {
-        push(m, 35, s, "corner", [], `Угловой зарабатывает ${ctx.sides[s].name}.`);
+        push(m, 35, s, "corner", [], pickFallbackAttackEventText("corner", { tName: ctx.sides[s].name, oppName: ctx.sides[o].name, isRight, rVal: R() }));
       }
     } else if (r < 0.45) {
-      const t = pick(Q), l = pick(P);
-      push(m, 50, o, "tackle", [t, l], `${ctx.names[t]} жёстко, но чисто ставит ногу и оставляет ${ctx.names[l]} без мяча.`);
+      const t = pick(fieldQ), l = pick(fieldP);
+      push(m, 50, o, "tackle", [t, l], pickFallbackAttackEventText("tackle", { p1: ctx.names[t], p2: ctx.names[l], rVal: R() }));
       hold = o;
-    } else if (r < 0.49 && factIdx < factPool.length) {
-      push(m, 30, "none", "fact", [], factPool[factIdx++], { speaker: coShort || leadShort });
-    } else if (r < 0.51 && m + 4 <= b) {
-      const att = pick(P.filter((p) => GROUP[ctx.pos[p]] !== "gk")) || P[0];
-      const def = pick(Q.filter((p) => GROUP[ctx.pos[p]] !== "gk")) || Q[0];
+    } else if (r < 0.49) {
+      if (factIdx < factPool.length) {
+        push(m, 30, "none", "fact", [], factPool[factIdx++], { speaker: coShort || leadShort });
+      }
+    } else if (r < 0.504 && m + 4 <= b && halfVarScenes < 1 && prevVarScenes + halfVarScenes < 2) {
+      halfVarScenes++;
+      const att = pick(fieldP);
+      const def = pick(fieldQ);
       const attN = ctx.names[att];
       const defN = ctx.names[def];
+      const attGen = inflectRuPerson(attN, "gen");
+      const attAcc = inflectRuPerson(attN, "acc");
+      const attInst = inflectRuPerson(attN, "inst");
+      const defGen = inflectRuPerson(defN, "gen");
+      const oppClubGen = inflectRuClub(ctx.sides[o].name, "gen");
+      const attClubGen = inflectRuClub(ctx.sides[s].name, "gen");
       const refN = ctx.refereeCrew?.head?.name || "Арбитр";
       const spA = leadShort || "Комментатор";
       const spB = coShort || leadShort || "Комментатор";
+      const quoteText = (who: string, body: string) => (booth?.duo ? body : `${who}: «${body.replace(/^[«"]|[»"]$/g, "")}»`);
       if (ctx?.supportsVar === false) {
         const noVarKind = R();
         if (noVarKind < 0.45 && !noOffsidesCond) {
           push(m, 15, s, "highlight", [att], `${attN} вколачивает мяч в сетку, но тут же поднимается флажок лайнсмена на ближней бровке!`);
-          push(m + 1, 5, o, "offside", [att], `ГОЛ НЕ ЗАСЧИТАН! Помощник арбитра сразу фиксирует офсайд у ${attN}, а ${refN} указывает на свободный удар. Счёт остаётся ${score[0]}:${score[1]}.`, { disallowedGoal: true });
+          push(m + 1, 5, o, "offside", [att], `ГОЛ НЕ ЗАСЧИТАН! Помощник арбитра сразу фиксирует офсайд у ${attGen}, а ${refN} указывает на свободный удар. Счёт остаётся ${score[0]}:${score[1]}.`, { disallowedGoal: true });
           m += 1;
         } else if (noVarKind < 0.78) {
           const penTaker = onPitchTaker("penalty") || att;
+          const penN = ctx.names[penTaker];
           const gk = Q.find((p) => ctx.pos[p] === "ВР") || null;
-          push(m, 14, o, "foul", [def, att], `${defN} сбивает ${attN} в штрафной площади — ${refN} находился рядом и без колебаний указывает на точку!`);
-          push(m + 1, 20, s, "penalty", [penTaker], `ПЕНАЛЬТИ в ворота ${ctx.sides[o].name}! ${spA}: «Сразу увидел фол арбитр и взял решение на себя».`);
+          push(m, 14, o, "foul", [def, att], `${defN} сбивает ${attAcc} в штрафной площади — ${refN} находился рядом и без колебаний указывает на точку!`);
+          push(m + 1, 10, s, "penalty", [penTaker], `ПЕНАЛЬТИ в ворота ${oppClubGen}! ${penN} забирает мяч и готовится к удару.`);
+          push(m + 1, 45, s, "shot", [penTaker], `${penN} ставит мяч на одиннадцатиметровую отметку... короткий разбег — мощный удар в угол!`, { xg: 0.76 });
           if (R() < 0.76) {
-            push(m + 2, 5, s, "goal", [penTaker], `ГОЛ! ${ctx.names[penTaker]} уверенно реализует 11-метровый!`);
-            if (isGoldenGoalMode) { goldenGoalScored = true; goldenGoalMin = m + 2; goldenGoalSec = 5; break; }
+            const nextSc = `${score[0] + (s === "home" ? 1 : 0)}:${score[1] + (s === "away" ? 1 : 0)}`;
+            push(m + 1, 49, s, "goal", [penTaker], `ГОЛ! ${penN} хладнокровно реализует пенальти — ${nextSc}!`);
+            if (isGoldenGoalMode) { goldenGoalScored = true; goldenGoalMin = m + 1; goldenGoalSec = 49; break; }
           } else if (gk) {
-            push(m + 2, 5, o, "save", [gk, penTaker], `${ctx.names[gk]} угадывает направление и спасает ворота!`);
+            push(m + 1, 49, o, "save", [gk, penTaker], `${ctx.names[gk]} угадывает направление и вытаскивает пенальти! Невероятный сейв!`);
           } else {
-            push(m + 2, 5, s, "miss", [penTaker], `${ctx.names[penTaker]} бьёт с точки мимо створа!`);
+            push(m + 1, 49, s, "miss", [penTaker], `${penN} бьёт с точки мимо створа — упущен идеальный шанс!`);
           }
-          m += 2;
+          m += 1;
         } else {
-          push(m, 16, s, "highlight", [att, def], `${attN} падает в штрафной ${ctx.sides[o].name} после стыка с ${defN} — ${refN} разводит руками и призывает продолжать игру!`);
-          push(m, 35, "none", "tactical_note", [], `${spB}: «Очень пограничный эпизод, но в этом турнире без ВАР всё решает свисток арбитра в поле — игра продолжается».`);
+          push(m, 16, s, "highlight", [att, def], `${attN} падает в штрафной ${oppClubGen} после стыка с ${inflectRuPerson(defN, "inst")} — ${refN} разводит руками и призывает продолжать игру!`);
+          push(m, 35, "none", "tactical_note", [], quoteText(spB, `Очень пограничный эпизод, но в этом турнире без ВАР всё решает свисток арбитра в поле — игра продолжается.`));
         }
       } else {
         const varN = ctx.refereeCrew?.var || "видеоассистент";
@@ -16598,48 +16652,54 @@ function fakePeriod(a, b, ctx, prev) {
         if (varKind < 0.28 && !noOffsidesCond) {
           // Offside / buildup review — varied scenarios & commentator opinion can differ
           if (R() < 0.5) {
-            push(m, 15, s, "highlight", [att], `${attN} вколачивает мяч под перекладину, но флажок не поднят — при этом защитники ${ctx.sides[o].name} сразу машут в сторону офсайда!`);
-            push(m, 32, "none", "var", [att], `${refN} тормозит возобновление игры: ${varN} перепроверяет момент передачи в глубину и пассивное положение на линии вратарской.`);
-            push(m + 1, 20, "none", "commentator_intro", [], `${spB}: «Слушайте, по первому повтору мне кажется, ${attN} удержался за спиной защитника и гол чистый — хотя с боковой камеры всё очень на тоненького».`, { varPause: true });
-            push(m + 2, 10, o, "offside", [att], `ГОЛ ОТМЕНЁН! ВАР фиксирует миллиметровый выход корпуса ${attN} за линию — ${spB} в эфире: «Вот те раз, в динамике показалось иначе, но стоп-кадр не обманешь». Счёт остаётся ${score[0]}:${score[1]}.`, { disallowedGoal: true });
+            push(m, 15, s, "highlight", [att], `${attN} вколачивает мяч под перекладину, но защитники ${oppClubGen} сразу поднимают руки, требуя проверить офсайд!`);
+            push(m, 32, "none", "var", [att], `${refN} тормозит возобновление игры: ${varN} перепроверяет момент передачи в глубину и линию последнего защитника.`);
+            push(m + 1, 20, "none", "commentator_intro", [], quoteText(spB, `По первому повтору мне кажется, ${attN} удержался за спиной защитника и гол чистый — хотя с боковой камеры всё очень на тоненького.`), { varPause: true, speaker: booth?.duo ? spB : undefined });
+            push(m + 2, 10, o, "offside", [att], `ГОЛ ОТМЕНЁН! ВАР фиксирует миллиметровый выход корпуса ${attGen} за линию — ${booth?.duo ? `«Вот те раз, в динамике показалось иначе, но стоп-кадр не обманешь»` : `${spB}: «Вот те раз, в динамике показалось иначе, но стоп-кадр не обманешь»`}. Счёт остаётся ${score[0]}:${score[1]}.`, { disallowedGoal: true, speaker: booth?.duo ? spB : undefined });
             m += 2;
           } else {
-            push(m, 15, s, "highlight", [att, def], `${attN} отправляет мяч в сетку после скидки, но игроки ${ctx.sides[o].name} спорят о перекрытии обзора вратарю!`);
-            push(m, 30, "none", "var", [att], `Пауза перед центром поля: видеоассистенты проверяют, мешал ли партнёр ${attN} из офсайда голкиперу увидеть момент удара.`);
-            push(m + 1, 18, "none", "commentator_intro", [], `${spA}: «На мой вкус, игрок в центре вратарской перекрывал угол обзора — скорее всего, взятие ворот отменят».`, { varPause: true });
-            push(m + 2, 12, s, "goal", [att], `ГОЛ ЗАСЧИТАН! ${refN} убеждается, что вратарь видел траекторию с самого начала — ${spA}: «Признаю, перестраховался я в прогнозе, здесь всё по делу!»`);
+            push(m, 15, s, "highlight", [att, def], `${attN} отправляет мяч в сетку после скидки, но игроки ${oppClubGen} спорят о перекрытии обзора вратарю!`);
+            push(m, 30, "none", "var", [att], `Пауза перед центром поля: видеоассистенты проверяют, мешал ли партнёр ${attGen} из офсайда голкиперу увидеть момент удара.`);
+            push(m + 1, 18, "none", "commentator_intro", [], quoteText(spA, `На мой вкус, игрок в центре вратарской перекрывал угол обзора — скорее всего, взятие ворот отменят.`), { varPause: true, speaker: booth?.duo ? spA : undefined });
+            const nextSc = `${score[0] + (s === "home" ? 1 : 0)}:${score[1] + (s === "away" ? 1 : 0)}`;
+            push(m + 2, 12, s, "goal", [att], `ГОЛ ЗАСЧИТАН! ${refN} убеждается, что вратарь видел траекторию с самого начала — счёт ${nextSc}!`, { speaker: booth?.duo ? spA : undefined });
             if (isGoldenGoalMode) { goldenGoalScored = true; goldenGoalMin = m + 2; goldenGoalSec = 12; break; }
             m += 2;
           }
         } else if (varKind < 0.52) {
           // Penalty overturn (no foul / rebound off thigh into arm)
-          push(m, 14, s, "highlight", [att, def], `${attN} оказывается на газоне в штрафной ${ctx.sides[o].name} в плотной дуэли с ${defN} — свисток молчит, но трибуны требуют повтора!`);
-          push(m, 34, "none", "var", [att, def], `${refN} бежит к экрану у бровки оценить момент: мяч чиркнул по отставленной ноге или попал в прижатую руку?`);
-          push(m + 1, 22, "none", "commentator_intro", [], `${spA}: «С крупного плана я бы ставил пенальти — ${defN} оставлял колено на пути форварда и явно перекрыл движение!»`, { varPause: true });
-          push(m + 2, 15, "none", "var", [def], `Пенальти НЕ назначен: у монитора ${refN} увидел, что ${defN} сначала задел мяч, а касание было уже по инерции — ${spA}: «Ошибся я в первом впечатлении, повтор из-за ворот всё поменял!»`);
+          push(m, 14, s, "highlight", [att, def], `${attN} оказывается на газоне в штрафной ${oppClubGen} в плотной дуэли с ${inflectRuPerson(defN, "inst")} — свисток молчит, но трибуны требуют повтора!`);
+          push(m, 34, "none", "var", [att, def], `${refN} направляется к экрану у бровки оценить момент: мяч чиркнул по отставленной ноге или попал в прижатую руку?`);
+          push(m + 1, 22, "none", "commentator_intro", [], quoteText(spA, `С крупного плана я бы ставил пенальти — ${defN} оставлял колено на пути форварда и явно перекрыл движение!`), { varPause: true, speaker: booth?.duo ? spA : undefined });
+          push(m + 2, 15, "none", "var", [def], `Пенальти НЕ назначен: у монитора ${refN} увидел, что ${defN} сначала задел мяч, а касание было уже по инерции.`);
           m += 2;
         } else if (varKind < 0.78) {
-          // Penalty awarded + kick
-          push(m, 12, s, "highlight", [att, def], `Прострел в штрафную ${ctx.sides[o].name} прерывается в жёстком подкате ${defN} против ${attN} — игроки ${ctx.sides[s].name} хватаются за голову!`);
-          push(m, 35, "none", "var", [att, def], `Игру останавливают ради просмотра у бокового экрана: проверяется дистанция до руки и движение корпуса ${defN}.`);
-          push(m + 1, 20, "none", "commentator_intro", [], `${spB}: «Дистанция была минимальной, рука вроде бы шла к корпусу — мне кажется, арбитр пожалеет обороняющихся и оставит игру без точки».`, { varPause: true });
+          // Penalty awarded + run-up shot + kick resolution
+          push(m, 12, s, "highlight", [att, def], `Прострел в штрафную ${oppClubGen} прерывается в жёстком подкате ${defGen} против ${attGen} — игроки ${attClubGen} хватаются за голову!`);
+          push(m, 35, "none", "var", [att, def], `Игру останавливают ради просмотра у бокового экрана: проверяется дистанция до руки и движение корпуса ${defGen}.`);
+          push(m + 1, 20, "none", "commentator_intro", [], quoteText(spB, `Дистанция была минимальной, рука вроде бы шла к корпусу — мне кажется, арбитр пожалеет обороняющихся и оставит игру без точки.`), { varPause: true, speaker: booth?.duo ? spB : undefined });
           const penTaker = onPitchTaker("penalty") || att;
-          push(m + 2, 35, s, "penalty", [penTaker], `После детального просмотра назначен ПЕНАЛЬТИ в ворота ${ctx.sides[o].name}! ${spB}: «Судья посчитал иначе — рука увеличила площадь тела, мой прогноз мимо!»`);
+          const penN = ctx.names[penTaker];
+          push(m + 2, 20, s, "penalty", [penTaker], `После просмотра назначен ПЕНАЛЬТИ в ворота ${oppClubGen}! К мячу подходит ${penN} — напряжение на стадионе предельное!`);
+          push(m + 2, 48, s, "shot", [penTaker], `${penN} ставит мяч на точку, короткая пауза... разбег и резкий удар в угол!`, { xg: 0.76 });
           const gk = Q.find((p) => ctx.pos[p] === "ВР") || null;
           if (R() < 0.76) {
-            push(m + 3, 5, s, "goal", [penTaker], `ГОЛ! ${ctx.names[penTaker]} хладнокровно реализует пенальти!`);
-            if (isGoldenGoalMode) { goldenGoalScored = true; goldenGoalMin = m + 3; goldenGoalSec = 5; break; }
+            const nextSc = `${score[0] + (s === "home" ? 1 : 0)}:${score[1] + (s === "away" ? 1 : 0)}`;
+            push(m + 2, 52, s, "goal", [penTaker], `ГОЛ! ${penN} хладнокровно реализует пенальти — ${nextSc}!`);
+            if (isGoldenGoalMode) { goldenGoalScored = true; goldenGoalMin = m + 2; goldenGoalSec = 52; break; }
           } else if (gk) {
-            push(m + 3, 5, o, "save", [gk, penTaker], `${ctx.names[gk]} читает угол и тащит пенальти!`);
+            push(m + 2, 52, o, "save", [gk, penTaker], `${ctx.names[gk]} читает угол и тащит пенальти! Фантастическое спасение!`);
           } else {
-            push(m + 3, 5, s, "miss", [penTaker], `${ctx.names[penTaker]} бьёт с точки выше перекладины!`);
+            push(m + 2, 52, s, "miss", [penTaker], `${penN} бьёт с точки выше перекладины!`);
           }
-          m += 3;
+          m += 2;
         } else {
           // Goal confirmed after quick check on earlier phase / shoulder vs hand
-          push(m, 18, s, "shot", [att], `Резкий удар ${attN} низом из-под защитника!`);
-          push(m, 22, s, "highlight", [att], `Мяч в воротах, но гости требуют проверить обработку мяча ${attN} в начале атаки — было касание плечом или выше допустимой зоны?`);
-          push(m + 1, 5, s, "goal", [att], `ГОЛ ЗАСЧИТАН! Повтор с лицевой показал чистый приём на границе плеча и груди — быстрое подтверждение ВАР!`);
+          const gk = Q.find((p) => ctx.pos[p] === "ВР") || null;
+          push(m, 18, s, "shot", [att], `Резкий удар ${attGen} из-под защитника в дальний угол — замер стадион!`);
+          push(m, 22, s, "highlight", [att], `Мяч влетает в сетку, но игроки ${oppClubGen} тут же окружают арбитра и просят проверить обработку мяча ${attGen} в начале атаки!`);
+          const nextSc = `${score[0] + (s === "home" ? 1 : 0)}:${score[1] + (s === "away" ? 1 : 0)}`;
+          push(m + 1, 5, s, "goal", [att], `ГОЛ ЗАСЧИТАН! Повтор с лицевой показал чистый приём на границе плеча и груди${gk ? ` — ${ctx.names[gk]} не дотянулся` : ""}. Счёт ${nextSc}!`);
           if (isGoldenGoalMode) { goldenGoalScored = true; goldenGoalMin = m + 1; goldenGoalSec = 5; break; }
           m += 1;
         }
@@ -16651,15 +16711,17 @@ function fakePeriod(a, b, ctx, prev) {
         const sideT: "home" | "away" = R() < 0.5 ? "home" : "away";
         const tzPool = eligibleTechZone(sideT);
         const bpPool = eligibleBench(sideT);
+        const sideClubGen = inflectRuClub(ctx.sides[sideT].name, "gen");
         if (tzPool.length && R() < 0.78) {
           touchlineWarnDone = true;
           const hotTz = tzPool.filter((x) => x.hot);
           const tz = (hotTz.length && R() < 0.65) ? pick(hotTz) : pick(tzPool);
           const fourth = ctx.refereeCrew?.fourth || "резервный арбитр";
           const refN = ctx.refereeCrew?.head?.name || "главный арбитр";
+          const refAcc = refN === "главный арбитр" ? "главного арбитра" : inflectRuPerson(refN, "acc");
           const lines = [
-            `Эмоции у бровки: ${tz.name} (${tz.roleTitle} ${ctx.sides[sideT].name}) бурно оспаривает решение судейской бригады — ${fourth} вызывает ${refN}, и тот ограничивается строгим устным внушением.`,
-            `${tz.name} (${ctx.sides[sideT].name}) выходит за границы технической зоны на эмоциях, но ${fourth} быстро остужает пыл специалиста устным предупреждением.`
+            `Эмоции у бровки: ${tz.name} (${tz.roleTitle} ${sideClubGen}) бурно оспаривает решение судейской бригады — ${fourth} подзывает ${refAcc}, и тот ограничивается строгим устным внушением.`,
+            `${tz.name} (${sideClubGen}) выходит за границы технической зоны на эмоциях, но ${fourth} быстро остужает пыл специалиста устным предупреждением.`
           ];
           push(m, 52, sideT, "verbal_warning", [], pick(lines), { person: tz.name, role: tz.role });
         } else if (bpPool.length) {
@@ -16667,7 +16729,7 @@ function fakePeriod(a, b, ctx, prev) {
           const bpId = pick(bpPool);
           const bpName = ctx.names[bpId];
           const fourth = ctx.refereeCrew?.fourth || "резервный арбитр";
-          push(m, 52, sideT, "verbal_warning", [bpId], `На скамейке запасных ${ctx.sides[sideT].name} слишком эмоционально реагирует ${bpName} — ${fourth} просит игрока успокоиться и вернуться на место.`, { benchCard: true });
+          push(m, 52, sideT, "verbal_warning", [bpId], `На скамейке запасных ${sideClubGen} слишком эмоционально реагирует ${bpName} — ${fourth} просит игрока успокоиться и вернуться на место.`, { benchCard: true });
         }
       }
     }
@@ -16677,28 +16739,30 @@ function fakePeriod(a, b, ctx, prev) {
         const sideT: "home" | "away" = R() < 0.5 ? "home" : "away";
         const tzPool = eligibleTechZone(sideT);
         const bpPool = eligibleBench(sideT);
+        const sideClubGen = inflectRuClub(ctx.sides[sideT].name, "gen");
         if (tzPool.length && (R() < 0.78 || !bpPool.length)) {
           touchlineCardDone = true;
           const hotTz = tzPool.filter((x) => x.hot);
           const tz = (hotTz.length && R() < 0.68) ? pick(hotTz) : pick(tzPool);
           const fourth = ctx.refereeCrew?.fourth || "резервный арбитр";
+          const fourthInst = fourth === "резервный арбитр" ? "резервным арбитром" : inflectRuPerson(fourth, "inst");
           const refN = ctx.refereeCrew?.head?.name || "арбитр";
           const isRareDirectRed = R() < 0.08 && rcSet.size === 0 && (discProf.tier === "intense" || !!ctx?.isDerby || !!ctx?.isFinal || !!ctx?.isRivalry);
           if (isRareDirectRed) {
             rcSet.add(tz.name);
             off.add(tz.name);
-            push(m, 54, sideT, "red", [], `СКАНДАЛ У БРОВКИ! ${tz.name} (${tz.roleTitle} ${ctx.sides[sideT].name}) вступает в жёсткую перепалку с ${fourth} после свистка — ${refN} достаёт ПРЯМУЮ КРАСНУЮ карточку и удаляет специалиста из технической зоны!`, { person: tz.name, role: tz.role });
+            push(m, 54, sideT, "red", [], `СКАНДАЛ У БРОВКИ! ${tz.name} (${tz.roleTitle} ${sideClubGen}) вступает в жёсткую перепалку с ${fourthInst} после свистка — ${refN} достаёт ПРЯМУЮ КРАСНУЮ карточку и удаляет специалиста из технической зоны!`, { person: tz.name, role: tz.role });
           } else if (ycSet.has(tz.name)) {
             rcSet.add(tz.name);
             off.add(tz.name);
-            push(m, 54, sideT, "yellow", [], `Вторая жёлтая карточка у бровки! ${tz.name} (${tz.roleTitle} ${ctx.sides[sideT].name}) вновь не сдерживает эмоции в споре с ${fourth}.`, { person: tz.name, role: tz.role });
-            push(m, 57, sideT, "red", [], `Удаление в технической зоне! ${tz.name} после второй жёлтой покидает скамейку ${ctx.sides[sideT].name} и досмотрит концовку с трибуны.`, { person: tz.name, role: tz.role });
+            push(m, 54, sideT, "yellow", [], `Вторая жёлтая карточка у бровки! ${tz.name} (${tz.roleTitle} ${sideClubGen}) вновь не сдерживает эмоции в споре с ${fourthInst}.`, { person: tz.name, role: tz.role });
+            push(m, 57, sideT, "red", [], `Удаление в технической зоне! ${tz.name} после второй жёлтой покидает скамейку ${sideClubGen} и досмотрит концовку с трибуны.`, { person: tz.name, role: tz.role });
           } else {
             ycSet.add(tz.name);
             const ycLines = [
-              `Жёлтая карточка ${tz.name} (${tz.roleTitle} ${ctx.sides[sideT].name})! После громких споров с ${fourth} ${refN} подходит к бровке и наказывает представителя штаба.`,
-              `${tz.name} (${tz.roleTitle} ${ctx.sides[sideT].name}) покидает пределы технической зоны и бурно жестикулирует в адрес судей — арбитр показывает ему жёлтую карточку.`,
-              `Предупреждение для тренерского штаба ${ctx.sides[sideT].name}: ${tz.name} получает жёлтую карточку за эмоциональные претензии к ${fourth}.`
+              `Жёлтая карточка ${inflectRuPerson(tz.name, "dat")} (${tz.roleTitle} ${sideClubGen})! После громких споров с ${fourthInst} ${refN} подходит к бровке и наказывает представителя штаба.`,
+              `${tz.name} (${tz.roleTitle} ${sideClubGen}) покидает пределы технической зоны и бурно жестикулирует в адрес судей — арбитр показывает ему жёлтую карточку.`,
+              `Предупреждение для тренерского штаба ${sideClubGen}: ${tz.name} получает жёлтую карточку за эмоциональные претензии к ${fourthInst}.`
             ];
             push(m, 54, sideT, "yellow", [], pick(ycLines), { person: tz.name, role: tz.role });
           }
@@ -16707,22 +16771,24 @@ function fakePeriod(a, b, ctx, prev) {
           const bpId = pick(bpPool);
           const bpName = ctx.names[bpId];
           const fourth = ctx.refereeCrew?.fourth || "резервный арбитр";
+          const fourthGen = fourth === "резервный арбитр" ? "резервного арбитра" : inflectRuPerson(fourth, "gen");
+          const fourthInst = fourth === "резервный арбитр" ? "резервным арбитром" : inflectRuPerson(fourth, "inst");
           const refN = ctx.refereeCrew?.head?.name || "арбитр";
           const isRareDirectRed = R() < 0.06 && rcSet.size === 0 && (discProf.tier === "intense" || !!ctx?.isDerby || !!ctx?.isFinal || !!ctx?.isRivalry);
           if (isRareDirectRed) {
             rcSet.add(bpName);
             off.add(bpName);
-            push(m, 54, sideT, "red", [bpId], `УДАЛЕНИЕ СО СКАМЕЙКИ! Запасной ${bpName} (${ctx.sides[sideT].name}) оскорбляет судейскую бригаду на бровке после сигнала ${fourth} — ${refN} показывает прямую красную карточку!`, { benchCard: true });
+            push(m, 54, sideT, "red", [bpId], `УДАЛЕНИЕ СО СКАМЕЙКИ! Запасной ${bpName} (${sideClubGen}) оскорбляет судейскую бригаду на бровке после сигнала ${fourthGen} — ${refN} показывает прямую красную карточку!`, { benchCard: true });
           } else if (ycSet.has(bpName)) {
             rcSet.add(bpName);
             off.add(bpName);
-            push(m, 54, sideT, "yellow", [bpId], `Вторая жёлтая карточка на скамейке запасных! ${bpName} (${ctx.sides[sideT].name}) снова вмешивается в эпизод у бровки.`, { benchCard: true });
-            push(m, 57, sideT, "red", [bpId], `Удаление запасного! ${bpName} после второй жёлтой покидает скамейку ${ctx.sides[sideT].name} и уже не сможет выйти на поле.`, { benchCard: true });
+            push(m, 54, sideT, "yellow", [bpId], `Вторая жёлтая карточка на скамейке запасных! ${bpName} (${sideClubGen}) снова вмешивается в эпизод у бровки.`, { benchCard: true });
+            push(m, 57, sideT, "red", [bpId], `Удаление запасного! ${bpName} после второй жёлтой покидает скамейку ${sideClubGen} и уже не сможет выйти на поле.`, { benchCard: true });
           } else {
             ycSet.add(bpName);
             const bLines = [
-              `Жёлтая карточка запасному игроку! ${bpName} (${ctx.sides[sideT].name}) выбежал к самой бровке, пытаясь задержать ввод мяча, — ${fourth} подсказал арбитру.`,
-              `Карточка на скамейке запасных ${ctx.sides[sideT].name}: ${bpName} слишком бурно спорит с ${fourth} и получает предупреждение.`
+              `Жёлтая карточка запасному игроку! ${bpName} (${sideClubGen}) выбежал к самой бровке, пытаясь задержать ввод мяча, — ${fourth} подсказал арбитру.`,
+              `Карточка на скамейке запасных ${sideClubGen}: ${bpName} слишком бурно спорит с ${fourthInst} и получает предупреждение.`
             ];
             push(m, 54, sideT, "yellow", [bpId], pick(bLines), { benchCard: true });
           }

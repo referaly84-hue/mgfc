@@ -4926,6 +4926,11 @@ function paintMatch() {
           ? '<span class="ev-type-note warn-note">☝️ Устное внушение арбитра</span>'
           : '';
       const speakerHtml = (!isFact && x.speaker) ? `<span class="ev-speaker">🎙️ ${e(x.speaker)}:</span>` : '';
+      let evTextClean = String(x.text || '');
+      if (speakerHtml && x.speaker) {
+        const spEsc = String(x.speaker).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        evTextClean = evTextClean.replace(new RegExp(`^\\s*${spEsc}\\s*[:—\\-]\\s*`, 'i'), '').trim();
+      }
       const timeLabel = x.penKickLabel ? e(x.penKickLabel) : (x.min < 0 ? 'до матча' : fmtEvT(x));
       const personBadge = x.person ? `<div class="pl">👔 ${e(x.person)} <span class="muted small">(${x.role === 'head' ? 'гл. тренер' : 'тренерский штаб'})</span></div>` : '';
       const benchBadge = x.benchCard ? ' <span class="tag" style="font-size:10.5px;background:#f1f5f9;color:#475569;border-color:#cbd5e1">со скамейки</span>' : '';
@@ -4933,7 +4938,7 @@ function paintMatch() {
       return `<div class="ev ${cls}">
         <div class="m">${timeLabel}</div>
         <div>${tLogo ? `<img class="t-logo" src="${tLogo}" alt=""/>` : (EVI[x.type] || '·')}</div>
-        <div>${typeNote}${speakerHtml}${e(x.text)}${personBadge}${playersLine}${scoreBadge}</div>
+        <div>${typeNote}${speakerHtml}${e(evTextClean)}${personBadge}${playersLine}${scoreBadge}</div>
       </div>`;
     }).join('') + '</div>';
   } else if (mtab === 'stats') {

@@ -734,6 +734,199 @@ export function buildDisciplinaryProfile(ctx: any, isDerby: boolean, isRivalry: 
   };
 }
 
+export type RuCase = "gen" | "dat" | "acc" | "inst";
+
+const RU_FLEETING_NAMES: Record<string, string> = {
+  "павел": "Павл",
+  "лев": "Льв",
+  "пётр": "Петр",
+  "петр": "Петр"
+};
+
+const RU_INDECLINABLE_SURNAMES = new Set([
+  "джикия", "кварацхелия", "джанашия", "лория", "габуния", "берия", "шария",
+  "семина", "барамия", "гелашвили", "давиташвили", "кверквелия", "абашидзе", "гагнидзе"
+]);
+
+const RU_FEMALE_FIRST = new Set([
+  "наталья", "елена", "анна", "мария", "ольга", "светлана", "татьяна", "ирина", "катерина", "екатерина"
+]);
+
+function applyTitleCaseLike(src: string, converted: string): string {
+  if (!src) return converted;
+  if (src[0] === src[0].toUpperCase() && src[0] !== src[0].toLowerCase()) {
+    return converted.charAt(0).toUpperCase() + converted.slice(1);
+  }
+  return converted;
+}
+
+export function inflectRuWord(word: string, casus: RuCase, opts?: { isFirst?: boolean; female?: boolean }): string {
+  const w = String(word || "").trim();
+  if (!w || w.length < 2) return w;
+  if (w.includes("-")) {
+    const segs = w.split("-");
+    const lastInf = inflectRuWord(segs[segs.length - 1], casus, opts);
+    return [...segs.slice(0, -1), lastInf].join("-");
+  }
+  if (!/[а-яёА-ЯЁ]$/.test(w)) return w;
+  const low = w.toLowerCase();
+  if (opts?.female) {
+    if (low.endsWith("ья")) {
+      const st = w.slice(0, -1);
+      return casus === "gen" ? `${st}и` : casus === "dat" ? `${st}е` : casus === "acc" ? `${st}ю` : `${st}ей`;
+    }
+    if (low.endsWith("а")) {
+      const st = w.slice(0, -1);
+      const stLow = st.toLowerCase();
+      if (!opts?.isFirst && /(?:ов|ев|ёв|ин|ын)$/.test(stLow)) {
+        return casus === "acc" ? `${st}у` : `${st}ой`;
+      }
+      if (!opts?.isFirst && /(?:ск|цк)?ая$/.test(low)) {
+        const adjSt = w.slice(0, -2);
+        return casus === "acc" ? `${adjSt}ую` : `${adjSt}ой`;
+      }
+      const vG = /[гкхжчшщ]$/.test(stLow) ? "и" : "ы";
+      return casus === "gen" ? `${st}${vG}` : casus === "dat" ? `${st}е` : casus === "acc" ? `${st}у` : `${st}ой`;
+    }
+    if (low.endsWith("ая")) {
+      const adjSt = w.slice(0, -2);
+      return casus === "acc" ? `${adjSt}ую` : `${adjSt}ой`;
+    }
+    return w;
+  }
+
+  if (/[оеиуюэ]$/.test(low) || /[аеиоуыэюя][аоеиуэюя]$/.test(low)) return w;
+  if (low.endsWith("ия") && (!opts?.isFirst || RU_INDECLINABLE_SURNAMES.has(low))) return w;
+  if (RU_INDECLINABLE_SURNAMES.has(low)) return w;
+
+  if (RU_FLEETING_NAMES[low]) {
+    const st = applyTitleCaseLike(w, RU_FLEETING_NAMES[low]);
+    return casus === "gen" ? `${st}а` : casus === "dat" ? `${st}у` : casus === "acc" ? `${st}а` : `${st}ом`;
+  }
+
+  if (low === "илья" || low === "кузьма") {
+    if (low === "илья") {
+      const st = w.slice(0, -1);
+      return casus === "gen" ? `${st}и` : casus === "dat" ? `${st}е` : casus === "acc" ? `${st}ю` : `${st}ёй`;
+    }
+  }
+
+  // Adjectival surnames (-ский, -цкий, -ый, -ой like Круговой/Мостовой; keep short 1-syllable like Цой as regular -й)
+  const isAdjectival =
+    /(?:ск|цк)ий$|ый$/.test(low) ||
+    (low.endsWith("ой") && w.length >= 6) ||
+    (!opts?.isFirst && /(?:ч|ш|ж|щ|н)ий$/.test(low));
+  if (isAdjectival) {
+    const st = w.slice(0, -2);
+    const soft = low.endsWith("ний") || low.endsWith("ский") || low.endsWith("цкий") || low.endsWith("чий") || low.endsWith("ший") || low.endsWith("жий") || low.endsWith("щий");
+    if (casus === "gen" || casus === "acc") return `${st}ого`;
+    if (casus === "dat") return `${st}ому`;
+    return `${st}${soft ? "им" : "ым"}`;
+  }
+
+  if (low.endsWith("ий")) {
+    const st = w.slice(0, -1);
+    return casus === "gen" || casus === "acc" ? `${st}я` : casus === "dat" ? `${st}ю` : `${st}ем`;
+  }
+  if (low.endsWith("ей") || low.endsWith("ай") || low.endsWith("ой") || low.endsWith("уй")) {
+    const st = w.slice(0, -1);
+    return casus === "gen" || casus === "acc" ? `${st}я` : casus === "dat" ? `${st}ю` : `${st}ем`;
+  }
+  if (low.endsWith("ь")) {
+    const st = w.slice(0, -1);
+    return casus === "gen" || casus === "acc" ? `${st}я` : casus === "dat" ? `${st}ю` : `${st}ем`;
+  }
+  if (low.endsWith("а")) {
+    const st = w.slice(0, -1);
+    const stLow = st.toLowerCase();
+    const velarOrHush = /[гкхжчшщ]$/.test(stLow);
+    const hushOnly = /[жчшщц]$/.test(stLow);
+    if (casus === "gen") return `${st}${velarOrHush ? "и" : "ы"}`;
+    if (casus === "dat") return `${st}е`;
+    if (casus === "acc") return `${st}у`;
+    return `${st}${hushOnly ? "ей" : "ой"}`;
+  }
+  if (low.endsWith("я")) {
+    const st = w.slice(0, -1);
+    return casus === "gen" ? `${st}и` : casus === "dat" ? `${st}е` : casus === "acc" ? `${st}ю` : `${st}ей`;
+  }
+
+  // Consonant ending
+  const isRusPossessiveSurname = !opts?.isFirst && w.length >= 4 && /(?:ов|ев|ёв|ин|ын)$/.test(low);
+  const hushOrTs = /[жшчщц]$/.test(low);
+  if (casus === "gen" || casus === "acc") return `${w}а`;
+  if (casus === "dat") return `${w}у`;
+  if (isRusPossessiveSurname) return `${w}ым`;
+  return `${w}${hushOrTs ? "ем" : "ом"}`;
+}
+
+export function inflectRuPerson(fullName: string, casus: RuCase): string {
+  const s = String(fullName || "").trim();
+  if (!s) return s;
+  const parts = s.split(/\s+/).filter(Boolean);
+  if (!parts.length) return s;
+  const firstLow = parts[0].toLowerCase();
+  const isFemale = RU_FEMALE_FIRST.has(firstLow);
+  return parts
+    .map((part, idx) => inflectRuWord(part, casus, { isFirst: idx === 0 && parts.length > 1, female: isFemale }))
+    .join(" ");
+}
+
+const CLUB_STATIC_INFLECTIONS: Record<string, Partial<Record<RuCase, string>>> = {
+  "крылья советов": { gen: "Крыльев Советов", dat: "Крыльям Советов", acc: "Крылья Советов", inst: "Крыльями Советов" },
+  "динамо москва": { gen: "московского «Динамо»", dat: "московскому «Динамо»", acc: "московское «Динамо»", inst: "московским «Динамо»" },
+  "динамо махачкала": { gen: "махачкалинского «Динамо»", dat: "махачкалинскому «Динамо»", acc: "махачкалинское «Динамо»", inst: "махачкалинским «Динамо»" },
+  "динамо-2 махачкала": { gen: "«Динамо-2» Махачкала", dat: "«Динамо-2» Махачкала", acc: "«Динамо-2» Махачкала", inst: "«Динамо-2» Махачкала" },
+  "динамо брянск": { gen: "брянского «Динамо»", dat: "брянскому «Динамо»", acc: "брянское «Динамо»", inst: "брянским «Динамо»" },
+  "динамо-м": { gen: "«Динамо-М»", dat: "«Динамо-М»", acc: "«Динамо-М»", inst: "«Динамо-М»" },
+  "цска": { gen: "ЦСКА", dat: "ЦСКА", acc: "ЦСКА", inst: "ЦСКА" },
+  "пфк цска": { gen: "ПФК ЦСКА", dat: "ПФК ЦСКА", acc: "ПФК ЦСКА", inst: "ПФК ЦСКА" },
+  "пари нн": { gen: "«Пари НН»", dat: "«Пари НН»", acc: "«Пари НН»", inst: "«Пари НН»" },
+  "черноморец": { gen: "«Черноморца»", dat: "«Черноморцу»", acc: "«Черноморец»", inst: "«Черноморцем»" },
+  "ска-хабаровск": { gen: "«СКА-Хабаровска»", dat: "«СКА-Хабаровску»", acc: "«СКА-Хабаровск»", inst: "«СКА-Хабаровском»" },
+  "локомотив-м": { gen: "«Локомотива-М»", dat: "«Локомотиву-М»", acc: "«Локомотив-М»", inst: "«Локомотивом-М»" }
+};
+
+export function inflectRuClub(clubName: string, casus: RuCase): string {
+  const raw = String(clubName || "").trim();
+  if (!raw) return raw;
+  const low = raw.toLowerCase();
+  const staticHit = CLUB_STATIC_INFLECTIONS[low];
+  if (staticHit && staticHit[casus]) return staticHit[casus]!;
+  if (raw.includes(" ") || /\d/.test(raw) || /^[А-ЯЁA-Z0-9-]+$/.test(raw)) {
+    return `«${raw}»`;
+  }
+  if (/[оеиуюэь]$/.test(low)) {
+    if (low === "тюмень" || low === "сибирь" || low === "кубань" || low === "рязань") {
+      const st = raw.slice(0, -1);
+      return casus === "gen" || casus === "dat" ? `«${st}и»` : casus === "inst" ? `«${st}ью»` : `«${raw}»`;
+    }
+    return `«${raw}»`;
+  }
+  if (low.endsWith("а") || low.endsWith("я")) {
+    const st = raw.slice(0, -1);
+    const velar = /[гкхжчшщ]$/.test(st.toLowerCase());
+    if (low.endsWith("ия")) {
+      return casus === "gen" || casus === "dat" ? `«${st}и»` : casus === "acc" ? `«${st}ю»` : `«${st}ей»`;
+    }
+    if (casus === "gen") return `«${st}${velar ? "и" : "ы"}»`;
+    if (casus === "dat") return `«${st}е»`;
+    if (casus === "acc") return `«${st}у»`;
+    return `«${st}ой»`;
+  }
+  if (low.endsWith("й")) {
+    const st = raw.slice(0, -1);
+    return casus === "gen" ? `«${st}я»` : casus === "dat" ? `«${st}ю»` : casus === "inst" ? `«${st}ем»` : `«${raw}»`;
+  }
+  if (/[бвгджзклмнпрстфхцчшщ]$/.test(low)) {
+    if (casus === "gen") return `«${raw}а»`;
+    if (casus === "dat") return `«${raw}у»`;
+    if (casus === "inst") return `«${raw}${/[жшчщц]$/.test(low) ? "ем" : "ом"}»`;
+    return `«${raw}»`;
+  }
+  return `«${raw}»`;
+}
+
 export function buildMatchFacts(
   ctx: any,
   helpers: {
@@ -754,8 +947,15 @@ export function buildMatchFacts(
   const agMap = Object.values(aggPlayers() || {});
 
   if (ctx?.tableStandings?.home && ctx?.tableStandings?.away) {
-    const hShort = String(ctx.tableStandings.home).split(", форма:")[0];
-    const aShort = String(ctx.tableStandings.away).split(", форма:")[0];
+    const trimStanding = (raw: string) => {
+      const s = String(raw || "");
+      const idx = s.indexOf(", форма:");
+      if (idx === -1) return s;
+      const base = s.slice(0, idx);
+      return base.includes("(") && !base.includes(")") ? `${base})` : base;
+    };
+    const hShort = trimStanding(ctx.tableStandings.home);
+    const aShort = trimStanding(ctx.tableStandings.away);
     facts.push(`Турнирный расклад перед матчем: ${hName} — ${hShort}; ${aName} — ${aShort}.`);
   }
 
@@ -824,7 +1024,7 @@ export function buildMatchFacts(
     const a = age(p, date);
     if (a && a >= 15 && a <= 45) aged.push({ name: p.name, sideName: sName, age: a });
     if (ctx?.loan?.[pid] && loaned.length < 2) {
-      loaned.push(`${p.name} играет за ${sName} на правах аренды из клуба «${ctx.loan[pid]}»`);
+      loaned.push(`${p.name} выступает за ${inflectRuClub(sName, "acc")} на правах аренды из клуба «${ctx.loan[pid]}»`);
     }
     if (richBio.length < 2 && Array.isArray(p.achievements) && p.achievements.length) {
       const ach = String(p.achievements[0]).trim();
@@ -849,7 +1049,7 @@ export function buildMatchFacts(
     const fH = ctx?.lineup?.home?.formation || "4-3-3";
     const fA = ctx?.lineup?.away?.formation || "4-3-3";
     facts.push(
-      `Дуэль тренеров: ${cH.name} (${hName}, схема ${fH}, стиль «${cH.styleTitle || cH.style}») против ${cA.name} (${aName}, схема ${fA}, стиль «${cA.styleTitle || cA.style}»).`
+      `Дуэль тренеров: ${cH.name} (${hName}, схема ${fH}, стиль «${cH.styleTitle || cH.style}») против ${inflectRuPerson(cA.name, "gen")} (${aName}, схема ${fA}, стиль «${cA.styleTitle || cA.style}»).`
     );
   }
 
@@ -858,11 +1058,11 @@ export function buildMatchFacts(
     const statLine = Number(hRef.matches || 0) > 0
       ? `(${hRef.matches} игр, ${hRef.yellows || 0} ЖК, ${hRef.reds || 0} КК, ${hRef.penalties || 0} пенальти)`
       : "(дебютный матч в этом сезоне симуляции)";
-    facts.push(`Судейский штрих: главный арбитр ${hRef.name}${hRef.city ? ` из ${hRef.city}` : ""} ${statLine}${ctx.refereeCrew?.var ? `; на ВАР — ${ctx.refereeCrew.var}` : ""}.`);
+    facts.push(`Судейский штрих: главный арбитр ${hRef.name}${hRef.city ? ` (г. ${hRef.city})` : ""} ${statLine}${ctx.refereeCrew?.var ? `; на ВАР — ${ctx.refereeCrew.var}` : ""}.`);
   }
 
   if (ctx?.weather) {
-    facts.push(`Условия игры на «${ctx.stadium || "стадионе"}»: ${ctx.weather}.`);
+    facts.push(`Условия игры на стадионе «${ctx.stadium || "арена"}»: ${ctx.weather}.`);
   }
 
   return facts.slice(0, 10);
@@ -880,10 +1080,14 @@ export function buildVarPauseCommentaryBeat(
   const combined = `${cur?.text || ""} ${nxt?.text || ""}`.toLowerCase();
   const hName = ctx?.sides?.home?.name || "хозяева";
   const aName = ctx?.sides?.away?.name || "гости";
-  const hCoach = ctx?.coaches?.home?.coach?.name || `тренер ${hName}`;
-  const aCoach = ctx?.coaches?.away?.coach?.name || `тренер ${aName}`;
+  const hClubGen = inflectRuClub(hName, "gen");
+  const aClubGen = inflectRuClub(aName, "gen");
+  const hCoach = ctx?.coaches?.home?.coach?.name || `тренер ${hClubGen}`;
+  const aCoach = ctx?.coaches?.away?.coach?.name || `тренер ${aClubGen}`;
   const headRef = ctx?.refereeCrew?.head?.name || "главный арбитр";
+  const headRefGen = headRef === "главный арбитр" ? "главного арбитра" : inflectRuPerson(headRef, "gen");
   const varRef = ctx?.refereeCrew?.var || "видеоассистент";
+  const varRefInst = varRef === "видеоассистент" ? "видеоассистентом" : inflectRuPerson(varRef, "inst");
   const booth = ctx?.commentatorBooth || resolveMatchCommentatorBooth({});
   const leadName = booth?.lead?.shortName || "Комментатор";
   const coName = booth?.duo && booth?.co ? booth.co.shortName : null;
@@ -891,6 +1095,8 @@ export function buildVarPauseCommentaryBeat(
   const speakerB = coName || leadName;
 
   const playerHint = cur?.players?.[0] || nxt?.players?.[0] || "";
+  const playerGen = playerHint ? inflectRuPerson(playerHint, "gen") : "";
+  const playerInst = playerHint ? inflectRuPerson(playerHint, "inst") : "";
   const isMon = /монит|экран|бровк/i.test(curLow);
   const isOffside = /офсайд|лини|вне\s+игр/i.test(combined);
   const isHand = /рукой|рук[аеуо]|локт|кист/i.test(combined);
@@ -898,50 +1104,50 @@ export function buildVarPauseCommentaryBeat(
   const isPen = /пенальти|штрафн|точк|паден|симул|нырок/i.test(combined);
 
   const poolOffside = [
-    { type: "commentator_intro", speaker: speakerA, text: `${speakerA} разбирает эпизод по раскадровке: «Смотрим первый кадр отрыва мяча от ноги пасующего${playerHint ? ` — бутса ${playerHint} на одной линии с пяткой крайнего защитника, по-моему, гол чистый!»` : " — мне кажется, атакующий успел задержаться на грани, хотя подождём проекцию»."}` },
-    { type: "commentator_intro", speaker: speakerB, text: `${coName ? `${coName}: ` : `${speakerA}: `}«Обратите внимание не только на форварда, но и на игрока перед вратарём: перекрывает он обзор или нет? Лично мне видится пассивный офсайд без помехи киперу — хотя арбитр может счесть иначе».` },
-    { type: "crowd", speaker: speakerA, text: `Трибуны гудят в нетерпении: пока ${varRef} сверяет точку касания и линию последнего защитника, капитаны ${hName} и ${aName} не отходят от ${headRef}.` },
-    { type: "var", speaker: speakerA, text: `На экран трансляции выводят калибровочную сетку с разных камер — ключевой вопрос сейчас в том, был ли мяч задет от соперника или шёл прямым пасом.` },
-    { type: "tactical_note", speaker: speakerB, text: `${coName ? `${coName}: ` : ""}«Линия обороны рискнула с искусственным офсайдом, но один шаг назад разрушил синхронность — вот от одного кадра сейчас и зависит итог».` }
+    { type: "commentator_intro", speaker: speakerA, text: `Смотрим стоп-кадр в момент передачи${playerGen ? ` — бутса ${playerGen} выглядит на одной линии с пяткой крайнего защитника, по-моему, эпизод чистый!` : " — на мой взгляд, атакующий удержался на грани, подождём вердикт."}` },
+    { type: "commentator_intro", speaker: speakerB, text: `Обратите внимание не только на бьющего, но и на открывание в центре штрафной: мешает ли игрок вратарю реагировать по мячу? Очень пограничный эпизод для судейской бригады.` },
+    { type: "crowd", speaker: speakerA, text: `Трибуны гудят в нетерпении: пока ${varRef} сверяет точку касания и положение защитников, капитаны ${hClubGen} и ${aClubGen} не отходят от ${headRefGen}.` },
+    { type: "var", speaker: speakerA, text: `На повторе с центральной камеры проверяют сразу два нюанса: момент отрыва мяча от ноги пасующего и возможное промежуточное касание защитника.` },
+    { type: "tactical_note", speaker: speakerB, text: `Линия обороны рискнула с искусственным офсайдом, но один лишний шаг к своим воротам разрушил синхронность — всё решит один кадр.` }
   ];
 
   const poolHand = [
-    { type: "commentator_intro", speaker: speakerB, text: `${coName ? `${coName}: ` : `${speakerA}: `}«Давайте честно: рука отставлена вверх, площадь тела увеличена — по нынешним трактовкам я практически уверен в пенальти, хотя расстояние было крошечным!»` },
-    { type: "commentator_intro", speaker: speakerA, text: `${speakerA}: «А с камеры из-за ворот я вижу рикошет от собственного бедра прямо в прижатый локоть! На мой взгляд, здесь не за что ставить точку — ждём, что скажет ${headRef}».` },
-    { type: "var", speaker: speakerA, text: `${varRef} крутит эпизод на разной скорости, чтобы понять: опорная это рука при падении в подкат или осознанный барьер на пути мяча.` },
-    { type: "crowd", speaker: speakerA, text: `Игроки обеих команд обступили арбитра и спорят буквально на сантиметрах — свист и аплодисменты на стадионе сменяют друг друга каждые пять секунд.` }
+    { type: "commentator_intro", speaker: speakerB, text: `Давайте честно: рука отставлена в сторону, площадь тела увеличена — по нынешним трактовкам всё идёт к пенальти, хотя дистанция до удара была крошечной.` },
+    { type: "commentator_intro", speaker: speakerA, text: `А с камеры из-за ворот заметно, что мяч чиркнул сначала по бедру и только потом задел прижатый локоть! Очень любопытно, какую трактовку выберет ${headRef}.` },
+    { type: "var", speaker: speakerA, text: `${varRef} пересматривает момент в замедленном режиме, чтобы понять: опорная это рука в подкате или неестественный барьер.` },
+    { type: "crowd", speaker: speakerA, text: `Игроки обеих команд обступили арбитра и активно жестикулируют — свист и аплодисменты на стадионе сменяют друг друга.` }
   ];
 
   const poolPen = [
-    { type: "commentator_intro", speaker: speakerB, text: `${coName ? `${coName}: ` : `${speakerA}: `}«Крупный план из-за ворот${playerHint ? ` по дуэли с ${playerHint}` : ""} очень красноречив: по мне, нападающий сам зацепился носком за уже стоявшую ногу защитника — я бы пенальти отменил!»` },
-    { type: "commentator_intro", speaker: speakerA, text: `${speakerA}: «Не соглашусь! Посмотрите, как левое колено защитника перекрывает траекторию рывка — в динамике и на повторе для меня это явная подножка на точку!»` },
-    { type: "crowd", speaker: speakerA, text: `${hCoach} и ${aCoach} эмоционально спорят с резервным арбитром у технической зоны, а трибуны давят свистом на бригаду.` },
-    { type: "var", speaker: speakerA, text: `${varRef} проверяет сразу две вещи: где именно начался контакт — на линии штрафной или сантиметром раньше — и не было ли фола в начале этой атаки.` },
-    { type: "tactical_note", speaker: speakerA, text: `Пока тянется пауза, вратари общаются с защитниками и проверяют перчатки, а штатные пенальтисты уже переглядываются у штрафной.` }
+    { type: "commentator_intro", speaker: speakerB, text: `Крупный план из-за ворот${playerInst ? ` по дуэли с ${playerInst}` : ""} очень красноречив: ощущение, что форвард сам зацепился носком за уже стоявшую ногу соперника — повод отменить точку есть!` },
+    { type: "commentator_intro", speaker: speakerA, text: `А мне в динамике показалось иначе: колено защитника перекрывает траекторию рывка — ждём, устоит ли первоначальная оценка ${headRefGen}!` },
+    { type: "crowd", speaker: speakerA, text: `${hCoach} и ${aCoach} на эмоциях спорят с резервным арбитром у технической зоны, трибуны недовольно шумят.` },
+    { type: "var", speaker: speakerA, text: `${varRef} проверяет две вещи: где именно начался контакт — на линии штрафной или до неё — и не было ли фола в начале этой атаки.` },
+    { type: "tactical_note", speaker: speakerA, text: `Пока тянется пауза, вратари общаются с защитниками, а штатные пенальтисты уже переглядываются у штрафной.` }
   ];
 
   const poolRed = [
-    { type: "commentator_intro", speaker: speakerB, text: `${coName ? `${coName}: ` : `${speakerA}: `}«В замедленном повторе любой подкат выглядит пугающе, но посмотрите на ногу: он стелется по газону и убирает шипы в последний момент — на мой взгляд, это максимум жёлтая, а не удаление!»` },
-    { type: "commentator_intro", speaker: speakerA, text: `${speakerA}: «А мне кажется, точка контакта слишком высоко над голеностопом — при такой скорости арбитр вполне может достать красную карточку!»` },
-    { type: "crowd", speaker: speakerA, text: `Вокруг ${headRef} кипят страсти, капитаны пытаются развести одноклубников в стороны, чтобы не нахватать лишних жёлтых за споры.` },
-    { type: "tactical_note", speaker: speakerA, text: `Запасные ${hName} и ${aName} поднялись с мест — возможное удаление способно перечеркнуть все стартовые задумки тренеров.` },
-    { type: "var", speaker: speakerA, text: `Бригада на ВАР во главе с ${varRef} оценивает интенсивность стыка: шла ли нога прямой с риском травмы или это жёсткое игровое столкновение.` }
+    { type: "commentator_intro", speaker: speakerB, text: `На замедленном повторе любой подкат выглядит пугающе, но посмотрите на ногу: он стелется по газону и убирает шипы в последний момент — скорее это жёлтая, а не удаление.` },
+    { type: "commentator_intro", speaker: speakerA, text: `А вот мне точка контакта видится слишком высоко над голеностопом — при такой скорости арбитр вполне может достать красную карточку!` },
+    { type: "crowd", speaker: speakerA, text: `Вокруг ${headRefGen} кипят страсти, капитаны пытаются отвести одноклубников в стороны, чтобы не нахватать лишних карточек за споры.` },
+    { type: "tactical_note", speaker: speakerA, text: `Запасные ${hClubGen} и ${aClubGen} поднялись со скамеек — возможное удаление способно перечеркнуть весь план на остаток встречи.` },
+    { type: "var", speaker: speakerA, text: `Видеоассистенты во главе с ${varRefInst} оценивают интенсивность стыка: шла ли нога прямой с риском травмы или это жёсткое игровое столкновение.` }
   ];
 
   const poolMon = [
-    { type: "commentator_intro", speaker: speakerA, text: `${headRef} подошёл к экрану у боковой линии — прямо сейчас он сравнивает нормальную скорость эпизода и стоп-кадр касания.` },
-    { type: "commentator_intro", speaker: speakerB, text: `${coName ? `${coName}: ` : `${speakerA}: `}«По тому, как долго ${headRef} пересматривает один и тот же ракурс, рискну предположить: он склоняется к изменению первоначального решения — посмотрим, совпадёт ли с нашим разбором!»` },
-    { type: "tactical_note", speaker: speakerB, text: `${coName ? `${coName}: ` : ""}Пока ${headRef} изучает повтор у бровки, игроки ${hName} и ${aName} разминаются коротким пасом, чтобы не остыть.` },
-    { type: "crowd", speaker: speakerA, text: `Решающие секунды у экрана: болельщики ловят каждое движение арбитра, тренеры в напряжении ждут жеста от бровки.` },
-    { type: "var", speaker: speakerA, text: `${headRef} просит прокрутить момент с другого ракурса — нужна ясность по первому касанию до падения.` }
+    { type: "commentator_intro", speaker: speakerA, text: `${headRef} подошёл к экрану у боковой линии — прямо сейчас он сравнивает обычную скорость эпизода и стоп-кадр касания.` },
+    { type: "commentator_intro", speaker: speakerB, text: `По тому, как долго ${headRef} пересматривает один и тот же ракурс, рискну предположить: решение сейчас может измениться!` },
+    { type: "tactical_note", speaker: speakerB, text: `Пока ${headRef} изучает повтор у бровки, игроки ${hClubGen} и ${aClubGen} катают мяч коротким пасом, чтобы не остыть.` },
+    { type: "crowd", speaker: speakerA, text: `Решающие секунды у монитора: болельщики ловят каждое движение арбитра, тренеры в напряжении ждут жеста от бровки.` },
+    { type: "var", speaker: speakerA, text: `${headRef} просит прокрутить момент с другого ракурса — нужна полная ясность по первому касанию.` }
   ];
 
   const poolGen = [
-    { type: "commentator_intro", speaker: speakerA, text: `${speakerA} разбирает детали момента: «С этого угла видно лёгкий толчок в спину за пару секунд до удара — честно говоря, я бы удивился, если бы ВАР это пропустил, но посмотрим трактовку судьи».` },
-    { type: "commentator_intro", speaker: speakerB, text: `${coName ? `${coName}: ` : `${speakerA}: `}«Мне в динамике эпизод показался абсолютно игровым, без криминала — очень интересно, что именно насторожило видеоассистентов».` },
+    { type: "commentator_intro", speaker: speakerA, text: `С дальнего ракурса просматривается лёгкий контакт в спину за пару секунд до удара — любопытно, сочтут ли судьи его достаточным для свистка.` },
+    { type: "commentator_intro", speaker: speakerB, text: `В динамике эпизод казался абсолютно игровым, без криминала — тем интереснее, что именно проверяет сейчас бригада на повторе.` },
     { type: "crowd", speaker: speakerA, text: `Трибуны по-разному встречают затянувшуюся паузу: одна часть стадиона свистит, другая скандирует кричалки.` },
-    { type: "var", speaker: speakerA, text: `${varRef} уточняет по радиосвязи детали эпизода на предмет предшествующего нарушения или касания мяча.` },
-    { type: "tactical_note", speaker: speakerB, text: `${coName ? `${coName}: ` : ""}Обе команды используют паузу как мини-тайм-аут: защитники получают персональные подсказки от тренеров у бровки.` }
+    { type: "var", speaker: speakerA, text: `${varRef} уточняет по радиосвязи детали предшествующей фазы атаки и точку возможного нарушения.` },
+    { type: "tactical_note", speaker: speakerB, text: `Обе команды используют паузу как мини-тайм-аут: защитники получают персональные подсказки от тренеров у бровки.` }
   ];
 
   const pool = isMon
@@ -994,7 +1200,7 @@ export function buildCommentatorPromptBlock(ctx: any, mode: "full" | "light" = "
   const supportsVar = ctx?.supportsVar !== undefined ? !!ctx.supportsVar : !!ctx?.refereeCrew?.var;
 
   const lines: string[] = [];
-  lines.push(`═══ ЖИВАЯ ТРАНСЛЯЦИЯ: КОММЕНТАТОРЫ, РЕАЛИЗМ ФОЛОВ, ФАКТЫ${supportsVar ? " И ВАР" : ""} ═══`);
+  lines.push(`═══ ЖИВАЯ ТРАНСЛЯЦИЯ: КОММЕНТАТОРЫ, ИНТРИГА, ФАКТЫ${supportsVar ? " И ВАР" : ""} ═══`);
   if (booth.duo && booth.co) {
     lines.push(
       `А. КАБИНА КОММЕНТАТОРОВ (ПОЛНОЦЕННЫЕ НАПАРНИКИ, а не «ведущий + гость в студии»): в эфире работают ${booth.lead.name} (${booth.lead.roleTitle}) и ${booth.co.name} (${booth.co.roleTitle}).`
@@ -1002,24 +1208,27 @@ export function buildCommentatorPromptBlock(ctx: any, mode: "full" | "light" = "
     lines.push(`• Голос ${booth.lead.shortName}: ${booth.lead.styleSummary} Стиль: ${booth.lead.speechRules}`);
     lines.push(`• Голос ${booth.co.shortName} (второй голос в кабине): ${booth.co.styleSummary} Стиль: ${booth.co.speechRules}`);
     lines.push(
-      `• КАК ОНИ РАБОТАЮТ ВМЕСТЕ: Это два живых напарника у микрофонов в одной кабине! ${booth.lead.shortName} ведёт основной темп и атаки, ${booth.co.shortName} живо подхватывает эпизод, разбирает стыки, перестроения${supportsVar ? ", VAR" : ""} и подбрасывает факты — они переговариваются друг с другом прямо по ходу матча! Указывай поле "speaker": "${booth.lead.shortName}" или "${booth.co.shortName}" на репликах (особенно в "fact", "tactical_note", "commentator_intro"${supportsVar ? ', "var"' : ""}, "foul", "goal").`
+      `• КАК ОНИ РАБОТАЮТ ВМЕСТЕ: Это два живых напарника у микрофонов в одной кабине! ${booth.lead.shortName} ведёт основной темп и атаки, ${booth.co.shortName} живо подхватывает эпизод, разбирает стыки, перестроения${supportsVar ? ", VAR" : ""} и подбрасывает факты. Указывай поле "speaker": "${booth.lead.shortName}" или "${booth.co.shortName}", но НИКОГДА не дублируй фамилию комментатора внутри самого "text" (НЕ пиши «${booth.lead.shortName}: ...» или «${booth.lead.shortName} отмечает...», просто сразу пиши живую реплику от первого лица!).`
     );
   } else {
     lines.push(`А. КОММЕНТАТОР МАТЧА: ${booth.lead.name} (${booth.lead.roleTitle}).`);
     lines.push(`• Фирменный стиль: ${booth.lead.styleSummary}`);
     lines.push(`• Как говорить: ${booth.lead.speechRules}`);
     lines.push(
-      `• Ориентир интонации ${booth.lead.shortName}: «${booth.lead.soloSample}». Держи его живой авторский голос весь матч от первой до последней минуты!`
+      `• Ориентир интонации ${booth.lead.shortName}: «${booth.lead.soloSample}». Держи его живой авторский голос весь матч от первой до последней минуты — без обращения к самому себе в третьем лице и без канцеляризмов!`
     );
   }
 
   lines.push(``);
-  lines.push(`Б. ЖИВОЙ ЯЗЫК БЕЗ «БОТОВСКИХ ШАБЛОНОВ» (ОБЯЗАТЕЛЬНО):`);
+  lines.push(`Б. ЖИВОЙ ЯЗЫК, ИНТРИГА И НАПРЯЖЕНИЕ НА ОПАСНЫХ МОМЕНТАХ (ОБЯЗАТЕЛЬНО!):`);
   lines.push(
-    `• ЗАПРЕЩЕНО повторять подряд однотипные конструкции вроде «Игрок Х отдал пас игроку Y», «Опасный момент у ворот», «Футболист пробил по воротам», «Нарушает правила против». Меняй синтаксис в каждом событии: то деталь борьбы корпуса в корпус, то жест тренера у бровки, то шум трибун, то обрыв мысли на перехвате («Режет угол, качнув защитника… нет, ставят корпус!»).`
+    `• СТРОГИЙ ЗАПРЕТ НА СПОЙЛЕРЫ ДО ИСХОДА ЭПИЗОДА: В событиях "pass", "dribble", "freekick", "corner", "penalty" и особенно "shot" ЗАПРЕЩЕНО заранее раскрывать или намекать, чем закончится атака! В "shot" НЕЛЬЗЯ писать «точно по центру», «прямо в руки вратарю», «выше створа», «мимо ворот», «удар в штангу» или «неудачная попытка». Событие "shot" должно обрываться на пике напряжения в полёте мяча («Замахивается из-за штрафной — мощнейший выстрел под перекладину!», «С левой выкручивает в дальний угол — замер стадион!»), а между "shot" и развязкой ("goal" / "save" / "miss" / "post" / "tackle") ставь 3–5 игровых секунд разрыва!`
   );
   lines.push(
-    `• События на поле должны течь естественно: борьба за подбор, перевод с фланга на фланг, высокий прессинг, ошибки при приёме под давлением, мелкие остановки игры.`
+    `• ЗАПРЕЩЕНО повторять подряд однотипные конструкции вроде «Игрок Х отдал пас игроку Y», «Опасный момент у ворот», «Футболист пробил по воротам», «Нарушает правила против». Меняй синтаксис в каждом событии: то деталь борьбы корпуса в корпус, то жест тренера у бровки, то шум трибун, то обрыв мысли на перехвате («Режет угол, качнув защитника… нет, ставят корпус!»). Пиши безупречным грамотным русским языком с правильными падежами имён и названий клубов!`
+  );
+  lines.push(
+    `• События на поле должны течь естественно: борьба за подбор, перевод с фланга на фланг, высокий прессинг, ошибки при приёме под давлением, мелкие остановки игры. Избегай искусственных фраз вроде «Матч подзавис» или «Наш со-комментатор уверен...».`
   );
 
   lines.push(``);
@@ -1092,113 +1301,196 @@ export function buildCommentatorPromptBlock(ctx: any, mode: "full" | "light" = "
 
 // ---------- Rich Fallback Phrases (when LLM is unavailable or fails) ----------
 
-const LIGHT_FOUL_TEMPLATES = [
-  (f: string, v: string) => `${f} слегка подталкивает ${v} в спину при борьбе за верховой мяч — мелкий рабочий фол в центре поля.`,
-  (f: string, v: string) => `${f} опаздывает на полшага в отборе и цепляет ${v} за бутсу на развороте — свисток арбитра без карточки.`,
-  (f: string, v: string) => `${f} придерживает ${v} за футболку, не давая развернуть быструю атаку — фол зафиксирован, играем дальше.`,
-  (f: string, v: string) => `${f} ставит корпус неаккуратно и сбивает темп прорыва ${v} — обычный тактический фол на бровке.`,
-  (f: string, v: string) => `Небольшая накладка со стороны ${f} в единоборстве против ${v} — арбитр сразу указывает на точку штрафного.`,
-  (f: string, v: string) => `${f} высоко поднимает ногу в борьбе за подбор рядом с ${v} — свисток за опасную игру, но без жёлтой.`,
-  (f: string, v: string) => `${f} в атаке слишком активно помогает себе руками против ${v} — мяч переходит сопернику.`,
-  (f: string, v: string) => `Мелкий фол у центральной линии: ${f} задевает ${v} по голеностопу в попытке сыграть на опережение.`
+interface RuNamesPack {
+  nom: string;
+  gen: string;
+  dat: string;
+  acc: string;
+  inst: string;
+}
+
+function packPerson(n: string): RuNamesPack {
+  return {
+    nom: n,
+    gen: inflectRuPerson(n, "gen"),
+    dat: inflectRuPerson(n, "dat"),
+    acc: inflectRuPerson(n, "acc"),
+    inst: inflectRuPerson(n, "inst")
+  };
+}
+
+function packClub(c: string): RuNamesPack {
+  return {
+    nom: c,
+    gen: inflectRuClub(c, "gen"),
+    dat: inflectRuClub(c, "dat"),
+    acc: inflectRuClub(c, "acc"),
+    inst: inflectRuClub(c, "inst")
+  };
+}
+
+const LIGHT_FOUL_TEMPLATES: Array<(f: RuNamesPack, v: RuNamesPack) => string> = [
+  (f, v) => `${f.nom} слегка подталкивает ${v.acc} в спину в борьбе за верх — обычный рабочий свисток в центре поля.`,
+  (f, v) => `Опоздал на полшага ${f.nom} и цепляет ${v.acc} за бутсу на развороте — арбитр фиксирует фол без карточки.`,
+  (f, v) => `${f.nom} придерживает ${v.acc} за футболку, срывая первый пас — фол в середине поля, играем дальше.`,
+  (f, v) => `${f.nom} ставит корпус чуть жёстче положенного и останавливает прорыв ${v.gen} — тактический фол на бровке.`,
+  (f, v) => `Небольшая накладка со стороны ${f.gen} в стыке против ${v.gen} — судья уверенно указывает на точку штрафного.`,
+  (f, v) => `${f.nom} слишком высоко поднимает ногу в борьбе за подбор рядом с ${v.inst} — свободный удар без предупреждения.`,
+  (f, v) => `Фол в атаке: ${f.nom} помогает себе руками в единоборстве против ${v.gen} — мяч переходит обороняющимся.`,
+  (f, v) => `Мелкий зацеп у боковой линии: ${f.nom} задевает ${v.acc} по голеностопу, но без всякого злого умысла.`
 ];
 
-const YELLOW_FOUL_TEMPLATES = [
-  (f: string, v: string) => `${f} в жёстком подкате сбивает ${v}, срывая быстрый выход в контратаку — откровенный фол на предупреждение!`,
-  (f: string, v: string) => `${f} срывает перспективный прорыв ${v}, прихватывая соперника руками за плечо — судья тянется к карману.`,
-  (f: string, v: string) => `Опоздал в стык ${f} и неприятно врезался в ${v} на границе трети поля — жёсткое нарушение правил.`
+const YELLOW_FOUL_TEMPLATES: Array<(f: RuNamesPack, v: RuNamesPack) => string> = [
+  (f, v) => `${f.nom} стелется в запоздалом подкате и сбивает ${v.acc}, срывая быструю контратаку — верная жёлтая!`,
+  (f, v) => `${f.nom} откровенно прихватывает ${v.acc} за плечо на свободном пространстве — арбитр сразу лезет в карман!`,
+  (f, v) => `Жёсткий стык на скорости: ${f.nom} не успевает к мячу и врезается в ${v.acc} на подступах к штрафной.`,
+  (f, v) => `Грубоватый наклад со стороны ${f.gen} против ${v.gen} на фланге — судья тут же останавливает встречу!`
 ];
 
-const GENERIC_PASS_VARIANTS: Array<(p1: string, p2: string, tName: string, oppName: string) => string> = [
-  (p1, p2, t) => `${p1} аккуратно уходит от прессинга и находит ${p2} между линиями — ${t} наращивает давление.`,
-  (p1, p2, t) => `Спокойный контроль от ${t}: ${p1} переводит мяч на фланг к ${p2}, заставляя оборону смещаться.`,
-  (p1, p2) => `${p1} ставит корпус, сохраняет мяч под давлением и отдаёт точный короткий пас на ${p2}.`,
-  (p1, p2, t, o) => `${p1} бросает мяч по бровке на ход ${p2} — крайние защитники ${o} тут же сужают зону.`
+type PassTemplateFn = (p1: RuNamesPack, p2: RuNamesPack, t: RuNamesPack, o: RuNamesPack) => string;
+
+const GENERIC_PASS_VARIANTS: PassTemplateFn[] = [
+  (p1, p2, t) => `${p1.nom} аккуратно уходит от прессинга и находит ${p2.acc} между линиями — ${t.nom} наращивает давление.`,
+  (p1, p2, t) => `Спокойный контроль от ${t.gen}: ${p1.nom} переводит мяч на фланг на ${p2.acc}, заставляя оборону смещаться.`,
+  (p1, p2) => `${p1.nom} ставит корпус, сохраняет мяч под давлением и отдаёт точный короткий пас на ${p2.acc}.`,
+  (p1, p2, _t, o) => `${p1.nom} бросает мяч по бровке на ход ${p2.dat} — крайние защитники ${o.gen} тут же сужают зону.`,
+  (p1, p2, t) => `Своевременная скидка в касание: ${p1.nom} выводит ${p2.acc} на свободное пространство — ${t.nom} ускоряется!`,
+  (p1, p2) => `${p1.nom} смещается к центру и длинной передачей переводит вектор атаки на противоположный край, где открывается ${p2.nom}.`
 ];
 
-const PASS_TEMPLATES: Record<string, Array<(p1: string, p2: string, tName: string, oppName: string) => string>> = {
+const PASS_TEMPLATES: Record<string, PassTemplateFn[]> = {
   naguchev: [
-    (p1, p2, t) => `${p1} выкручивается из-под опеки и тут же бросает мяч вперёд на ${p2} — ${t} старается завести темп!`,
-    (p1, p2, t) => `Смотрите, как тонко ${p1} вырезает передачу по бровке на ${p2} — тренеры ${t} активно подсказывают с кромки.`,
-    (p1, p2, t) => `${p1} мягким касанием отыгрывается с ${p2}, и ${t} уже разворачивает атаку на противоположный край.`
+    (p1, p2, t) => `${p1.nom} выкручивается из-под опеки и тут же бросает мяч вперёд на ${p2.acc} — ${t.nom} заводит темп!`,
+    (p1, p2, t) => `Смотрите, как тонко ${p1.nom} вырезает передачу по бровке на ${p2.acc} — у кромки тренеры ${t.gen} активно подсказывают!`,
+    (p1, p2, t) => `${p1.nom} мягким касанием отыгрывается с ${p2.inst}, и ${t.nom} уже разворачивает атаку на противоположный край.`,
+    (p1, p2) => `Ох, красиво! ${p1.nom} качнул опекуна на месте и покатил в свободную зону на ${p2.acc}!`,
+    (p1, p2, t) => `Передача в недодачу не сбивает темп — ${p2.nom} добирается до мяча после паса ${p1.gen} и тащит атаку ${t.gen} дальше.`
   ],
   genich: [
-    (p1, p2, t) => `${p1} грамотно прикрывает мяч корпусом и выводит его из-под давления на ${p2} — очень зрелое решение для ${t}.`,
-    (p1, p2) => `Передача в недодачу чуть тормозит темп, но ${p2} сам вытягивается на мяч после паса ${p1} и сохраняет владение.`,
-    (p1, p2, t) => `${p1} читает открывание ${p2} между линиями — ${t} пробует вскрыть середину коротким розыгрышем.`
+    (p1, p2, t) => `${p1.nom} грамотно прикрывает мяч корпусом и выводит его из-под давления на ${p2.acc} — очень зрелое решение для ${t.gen}.`,
+    (p1, p2) => `${p2.nom} здорово открылся между линиями, и ${p1.nom} без промедления вложил ему мяч точно в удобную ногу.`,
+    (p1, p2, t) => `${p1.nom} прочитал смещение крайнего защитника и покатил в коридор ${p2.dat} — ${t.nom} ищет вход в штрафную.`,
+    (p1, p2) => `Классическая футбольная хитрость: ${p1.nom} ложным замахом убирает соперника и спокойно катит на ${p2.acc}.`,
+    (p1, p2) => `Очень важное первое касание от ${p1.gen} — разворачивается и в темп подключает ${p2.acc} на правом полуфланге.`
   ],
   shnyakin: [
-    (p1, p2, t) => `${p1} находит свободным ${p2} в полуфланге — у ${t} сейчас именно через эту зону идёт большая часть остроты.`,
-    (p1, p2) => `Неторопливый перепас: ${p1} возвращает мяч ${p2}, команда собирается с мыслями и ищет брешь в блоке.`,
-    (p1, p2) => `${p1} диагональю переводит игру на ${p2}, заставляя оборону соперника смещаться по ширине поля.`
+    (p1, p2, t) => `${p1.nom} находит свободным ${p2.acc} в полуфланге — у ${t.gen} сейчас именно через эту зону идёт основная острота.`,
+    (p1, p2) => `Неторопливый перепас: ${p1.nom} возвращает мяч ${p2.dat}, команда собирается с мыслями и ищет брешь в блоке.`,
+    (p1, p2) => `${p1.nom} диагональю переводит игру на ${p2.acc}, заставляя оборону соперника смещаться по ширине поля.`,
+    (p1, p2, t) => `А вот это уже любопытно: ${p1.nom} прорезает первую линию прессинга пасом на ${p2.acc} — ${t.nom} набирает обороты!`,
+    (p1, p2) => `${p1.nom} не спешит с навесом и аккуратно сбрасывает под второй темп набегающему ${p2.dat}.`
   ],
   minin: [
-    (p1, p2, t) => `${p1} через короткую стенку с ${p2} отрезает первую линию прессинга — ${t} планомерно забирает территорию.`,
-    (p1, p2) => `${p1} смещается в опорную, получает и переводит мяч в левый полуфланг на ${p2}, меняя вектор атаки.`,
-    (p1, p2, t) => `${t} выстраивает позиционное наступление: ${p1} и ${p2} методично раскачивают оборонительный блок.`
+    (p1, p2, t) => `${p1.nom} через короткую стенку с ${p2.inst} отрезает первую линию прессинга — ${t.nom} планомерно забирает территорию.`,
+    (p1, p2) => `${p1.nom} опускается в опорную зону, принимает мяч и переводит в левый полуфланг на ${p2.acc}.`,
+    (p1, p2, t) => `${t.nom} выстраивает позиционное наступление: ${p1.nom} и ${p2.nom} методично раскачивают оборонительный блок.`,
+    (p1, p2, _t, o) => `Тонкий перевод от ${p1.gen} на край к ${p2.dat}: компактность ${o.gen} впервые в эпизоде трещит по швам.`,
+    (p1, p2) => `${p1.nom} вытягивает на себя двоих и вовремя сбрасывает освободившемуся ${p2.dat}.`
   ],
   cherdantsev: [
-    (p1, p2, t) => `${p1} разгоняет атаку! Точный пас вперёд на ${p2} — ${t} начинает давить на подступах к штрафной!`,
-    (p1, p2) => `${p1} ищет обострение, катит мяч на ход ${p2} — трибуны сразу реагируют шумом!`,
-    (p1, p2, t) => `Вязкая борьба за центр, ${p1} выцарапывает мяч и подключает ${p2} — ${t} снова в игре.`
+    (p1, p2, t) => `${p1.nom} разгоняет атаку! Точный пас вперёд на ${p2.acc} — ${t.nom} начинает давить на подступах к штрафной!`,
+    (p1, p2) => `${p1.nom} ищет обострение, катит мяч на ход ${p2.dat} — трибуны сразу взрываются шумом!`,
+    (p1, p2, t) => `Вязкая борьба за центр, ${p1.nom} выцарапывает мяч и подключает ${p2.acc} — ${t.nom} набирает ход!`,
+    (p1, p2) => `Подача на край? Нет, ${p1.nom} хитро низом находит ${p2.acc} перед самой штрафной — сейчас станет жарко!`,
+    (p1, p2) => `Быстрый выход из обороны: ${p1.nom} длинной передачей отправляет в забег ${p2.acc}!`
   ],
   trushechkin: [
-    (p1, p2, t) => `${p1} мягко опускает мяч на газон и отправляет его вдоль поля к ${p2} — дышит атака ${t}.`,
-    (p1, p2) => `Спокойный обмен передачами между ${p1} и ${p2}: пауза в темпе, где каждый ждёт неосторожного шага соперника.`,
-    (p1, p2, t) => `${p1} чувствует свободное пространство на краю и отправляет туда ${p2} — рисунок ${t} выстраивается неспешно.`
+    (p1, p2, t) => `${p1.nom} мягко опускает мяч на газон и отправляет его вдоль поля к ${p2.dat} — дышит атака ${t.gen}.`,
+    (p1, p2) => `Спокойный обмен передачами между ${p1.inst} и ${p2.inst}: пауза в темпе, где каждый ждёт неосторожного шага соперника.`,
+    (p1, p2, t) => `${p1.nom} чувствует свободное пространство на краю и отправляет туда ${p2.acc} — рисунок ${t.gen} выстраивается неспешно.`,
+    (p1, p2) => `Влажный газон ускоряет мяч — ${p1.nom} чувствует отскок и стелящейся передачей находит ${p2.acc}.`,
+    (p1, p2) => `Мягкий, почти невесомый пас ${p1.gen} за спину крайнему защитнику — ${p2.nom} уже набирает скорость!`
   ],
   aksenov: [
-    (p1, p2, t) => `${p1} вырывается из жёсткой опеки и успевает сунуть мяч на ${p2} — ${t} не уступает в стыках.`,
-    (p1, p2) => `${p1} и ${p2} вдвоём выходят из-под плотного прессинга на фланге, судья рядом всё контролирует.`,
-    (p1, p2, t) => `${p1} отправляет мяч вперёд на ${p2}, заставляя защитников пятиться лицом к своим воротам — ${t} добавляет в движении.`
+    (p1, p2, t) => `${p1.nom} вырывается из жёсткой опеки и успевает сунуть мяч на ${p2.acc} — ${t.nom} не уступает в стыках.`,
+    (p1, p2) => `${p1.nom} и ${p2.nom} вдвоём выходят из-под плотного прессинга на фланге, не давая защитнику шанса на перехват.`,
+    (p1, p2, t) => `${p1.nom} отправляет мяч вперёд на ${p2.acc}, заставляя защитников пятиться лицом к своим воротам — ${t.nom} добавляет в движении.`,
+    (p1, p2) => `Выигранный подбор в середине: ${p1.nom} сразу сбрасывает на ${p2.acc}, не дожидаясь свистка и не теряя темп.`,
+    (p1, p2) => `${p1.nom} выдерживает давление корпус в корпус и точным тычком запускает по бровке ${p2.acc}.`
   ],
   mossakovsky: [
-    (p1, p2, t) => `${p1} моментально вводит мяч в свободный коридор на ${p2} — скамейка ${t} требует ещё быстрее поднимать темп!`,
-    (p1, p2) => `Чёткая комбинация на третьем: ${p1} сбрасывает на ${p2}, пока запасные вдоль бровки внимательно следят за игрой.`
+    (p1, p2, t) => `${p1.nom} моментально вводит мяч в свободный коридор на ${p2.acc} — скамейка ${t.gen} требует ещё быстрее поднимать темп!`,
+    (p1, p2) => `Чёткая комбинация на третьем: ${p1.nom} сбрасывает на ${p2.acc}, пока запасные вдоль бровки внимательно следят за игрой.`,
+    (p1, p2, t) => `${p1.nom} разворачивает атаку с правого края на ${p2.acc} — у ${t.gen} появляется оперативный простор на бровке.`,
+    (p1, p2) => `Быстрый переход через середину: ${p1.nom} в касание отыгрывает ${p2.dat}, отрезая двоих прессингующих.`,
+    (p1, p2, _t, o) => `${p1.nom} аккуратно катит поперёк на ${p2.acc}, вынуждая оборону ${o.gen} перестраиваться на ходу.`
   ],
   netsenko: [
-    (p1, p2, t) => `${p1} отрезает двоих проникающим пасом на ${p2} в полуфланг — геометрия атаки ${t} сейчас работает безупречно.`,
-    (p1, p2) => `${p1} и ${p2} разыгрывают треугольник на правом краю, вытягивая крайнего защитника из линии.`
+    (p1, p2, t) => `${p1.nom} отрезает двоих проникающим пасом на ${p2.acc} в полуфланг — геометрия атаки ${t.gen} сейчас работает чётко.`,
+    (p1, p2) => `${p1.nom} и ${p2.nom} разыгрывают треугольник на правом краю, вытягивая крайнего защитника из линии.`,
+    (p1, p2, t) => `Асимметричный выход от ${t.gen}: ${p1.nom} смещается в центр и включает в свободной зоне ${p2.acc}.`,
+    (p1, p2) => `Грамотный перевод ширины: ${p1.nom} через середину находит на противоположном фланге открытого ${p2.acc}.`,
+    (p1, p2) => `${p1.nom} меняет темп билдапа и запускает продольную передачу в ноги ${p2.dat}.`
   ],
   zhichkin: [
-    (p1, p2, t) => `Плотный темп от ${t}: ${p1} первым касанием разворачивает атаку налево на ${p2}.`,
-    (p1, p2) => `${p1} переводит мяч к штрафной на ${p2} — защитникам приходится быстро садиться к воротам.`
+    (p1, p2, t) => `Плотный темп от ${t.gen}: ${p1.nom} первым касанием разворачивает атаку налево на ${p2.acc}.`,
+    (p1, p2) => `${p1.nom} переводит мяч к штрафной на ${p2.acc} — защитникам приходится быстро садиться к воротам.`,
+    (p1, p2) => `Точная скрытая передача ${p1.gen} на ${p2.acc} — линия обороны чуть провалилась на переходе.`,
+    (p1, p2, t) => `${p1.nom} набирает скорость в центре и выкатывает на край ${p2.dat} — ${t.nom} усиливает нажим.`,
+    (p1, p2) => `В касание возвращает мяч ${p1.nom} партнёру, и ${p2.nom} уже примеряется к подаче в штрафную.`
   ],
   zhuravel: [
-    (p1, p2, t) => `Вот это интересно: ${p1} нестандартно пяткой оставляет мяч ${p2}, и у ${t} сразу появляется пространство!`,
-    (p1, p2) => `${p1} ищет ${p2} на краю, одновременно оглядываясь на бровку — подсказ от тренера идёт постоянно.`
+    (p1, p2, t) => `Вот это интересно: ${p1.nom} нестандартно пяткой оставляет мяч ${p2.dat}, и у ${t.gen} сразу появляется пространство!`,
+    (p1, p2) => `${p1.nom} находит ${p2.acc} на краю, успев краем глаза поймать подсказку с бровки — очень живо смотрится связка.`,
+    (p1, p2, t) => `Неожиданный пас через центр от ${p1.gen} на ${p2.acc}: защитники такого розыгрыша от ${t.gen} точно не ждали!`,
+    (p1, p2) => `${p1.nom} в касание перебрасывает мяч через ногу соперника прямо на ход ${p2.dat}.`,
+    (p1, p2) => `Лёгкий дриблинг на месте и мягкий пас: ${p1.nom} подключает ${p2.acc} на подступах к штрафной.`
   ],
   melamed: [
-    (p1, p2, t) => `${p1} без всякой суеты катит на ${p2} — пока остальные ищут драму, ${t} спокойно катает мяч в середине.`,
-    (p1, p2) => `Лёгкий обыгрыш в стенку между ${p1} и ${p2}: красиво, но главное — мяч продвинулся на двадцать метров.`
+    (p1, p2, t) => `${p1.nom} без всякой суеты катит на ${p2.acc} — ${t.nom} уверенно контролирует середину поля.`,
+    (p1, p2) => `Лёгкий обыгрыш в стенку между ${p1.inst} и ${p2.inst}: изящно, но главное — мяч продвинулся на двадцать метров.`,
+    (p1, p2) => `${p1.nom} посмотрел в одну сторону, а отдал в другую — ${p2.nom} получает мяч на абсолютно чистом пространстве!`,
+    (p1, p2, t) => `Пауза на мяче от ${p1.gen}, затем резкое ускорение пасом на ${p2.acc} — ${t.nom} хорошо чувствует момент.`,
+    (p1, p2) => `${p1.nom} выводит мяч из-под двойного прессинга и аккуратно доверяет его ${p2.dat}.`
   ],
   durasov: [
-    (p1, p2, t) => `${p1} ускоряет перевод на ${p2}, и ${t} на хорошей скорости пересекает центральный круг!`,
-    (p1, p2) => `Без лишних касаний ${p1} выводит ${p2} на свободный край — отличный ритм перехода!`
+    (p1, p2, t) => `${p1.nom} ускоряет перевод на ${p2.acc}, и ${t.nom} на хорошей скорости пересекает центральный круг!`,
+    (p1, p2) => `Без лишних касаний ${p1.nom} выводит ${p2.acc} на свободный край — отличный ритм перехода!`,
+    (p1, p2, t) => `Контратака набирает ход: ${p1.nom} первым же касанием бросает в прорыв ${p2.acc} — трибуны встают!`,
+    (p1, p2) => `${p1.nom} мгновенно развернулся лицом к воротам и покатил на третьего — ${p2.nom} уже разгоняется по флангу.`,
+    (p1, p2, _t, o) => `Три в три вылетают игроки после передачи ${p1.gen} на ${p2.acc} — оборона ${o.gen} откатывается назад!`
   ],
   loginov: [
-    (p1, p2, t) => `${p1} надёжно контролирует мяч и подключает ${p2} на левом полуфланге — ${t} ищет подход к штрафной.`,
-    (p1, p2) => `Грамотный розыгрыш через центр: ${p1} переводит на ${p2}, сохраняя баланс в опорной зоне.`
+    (p1, p2, t) => `${p1.nom} надёжно контролирует мяч и подключает ${p2.acc} на левом полуфланге — ${t.nom} ищет подход к штрафной.`,
+    (p1, p2) => `Грамотный розыгрыш через центр: ${p1.nom} переводит на ${p2.acc}, сохраняя баланс в опорной зоне.`,
+    (p1, p2, t) => `${p1.nom} не рискует в плотной зоне и спокойно переводит налево к ${p2.dat} — ${t.nom} готовит новую волну.`,
+    (p1, p2) => `Осторожно, но точно: ${p1.nom} находит ${p2.acc} между двумя защитниками на границе последней трети.`,
+    (p1, p2) => `Уверенный контроль в исполнении ${p1.gen} — короткий пас на ${p2.acc} сбивает стартовый прессинг соперника.`
   ],
   klark: [
-    (p1, p2, t) => `${p1} уверенно зовёт мяч, получает и переводит на ${p2} — видно, как команда поймала внутреннее спокойствие.`,
-    (p1, p2, t) => `${p1} подбадривает партнёров жестом и находит передачей ${p2} — у ${t} сейчас живой рабочий настрой.`
+    (p1, p2, t) => `${p1.nom} уверенно просит мяч, получает и переводит на ${p2.acc} — видно, как команда поймала спокойный ритм.`,
+    (p1, p2, t) => `${p1.nom} подбадривает партнёров жестом и находит передачей ${p2.acc} — у ${t.gen} сейчас живой рабочий настрой.`,
+    (p1, p2) => `${p1.nom} на характере цепляется за трудный мяч и точно сбрасывает на набегающего ${p2.acc}.`,
+    (p1, p2, t) => `Поддержка со скамейки заряжает бровку: ${p1.nom} ускоряет фланг передачей на ${p2.acc}, ${t.nom} смелее идёт вперёд.`,
+    (p1, p2) => `${p1.nom} в одно касание играет через ${p2.acc} — чувствуется хорошая сыгранность в этой связке.`
   ],
   pirozhkov: [
-    (p1, p2, t) => `${p1} в трудовой борьбе проталкивает мяч к ${p2} — в таких играх каждое точное действие на вес золота.`,
-    (p1, p2) => `Неторопливый, но осмысленный выход из обороны: ${p1} находит ${p2} в свободной зоне.`
+    (p1, p2, t) => `${p1.nom} в трудовой борьбе проталкивает мяч к ${p2.dat} — в таких играх каждое точное действие на вес золота.`,
+    (p1, p2) => `Неторопливый, но осмысленный выход из обороны: ${p1.nom} находит ${p2.acc} в свободной зоне.`,
+    (p1, p2, t) => `${p1.nom} снимает давление на мяч точным переводом на ${p2.acc} — ${t.nom} цепляется за инициативу.`,
+    (p1, p2) => `Дальний заброс в исполнении ${p1.gen}: ${p2.nom} успевает принять на грудь и укрыть мяч корпусом.`,
+    (p1, p2) => `${p1.nom} аккуратно разыгрывает накоротке с ${p2.inst}, выманивая прессинг ближе к центральному кругу.`
   ],
   shmelkov: [
-    (p1, p2, t) => `${p1} с упорством пробирается вдоль бровки и переводит на ${p2} — ${t} старается закрепиться на чужой половине.`,
-    (p1, p2) => `${p1} и ${p2} цепляются за каждый мяч в середине поля, не давая сопернику забрать инициативу.`
+    (p1, p2, t) => `${p1.nom} с упорством пробирается вдоль бровки и переводит на ${p2.acc} — ${t.nom} старается закрепиться на чужой половине.`,
+    (p1, p2) => `${p1.nom} и ${p2.nom} цепляются за каждый мяч в середине поля, не давая сопернику забрать инициативу.`,
+    (p1, p2, t) => `Самоотверженно играет ${p1.nom}: выигрывает стык и сразу катит вперёд на ${p2.acc} — ${t.nom} атакует!`,
+    (p1, p2) => `Чёткий диагональный пас ${p1.gen} на левый край — ${p2.nom} принимает без лишних касаний.`,
+    (p1, p2) => `${p1.nom} выдерживает плотную опеку и вовремя переадресует мяч открывшемуся ${p2.dat}.`
   ],
   ibragimov: [
-    (p1, p2, t) => `${p1} на характере выигрывает позицию и тут же отправляет в прорыв ${p2} — трибуны заводятся!`,
-    (p1, p2, t) => `Плотный темп: ${p1} заряжает передачу на ${p2}, ${t} высоко поджимает соперника.`
+    (p1, p2, t) => `${p1.nom} на характере выигрывает позицию и тут же отправляет в прорыв ${p2.acc} — трибуны заводятся!`,
+    (p1, p2, t) => `Плотный темп: ${p1.nom} заряжает передачу на ${p2.acc}, ${t.nom} высоко поджимает соперника.`,
+    (p1, p2) => `${p1.nom} смело идёт между двумя и выкатывает точный пас под забегание ${p2.dat}!`,
+    (p1, p2, t) => `Эмоции кипят на бровке — ${p1.nom} мощным переводом подключает ${p2.acc}, ${t.nom} наращивает навал!`,
+    (p1, p2) => `Выигранное единоборство от ${p1.gen}, и мяч моментально летит на фланг к ${p2.dat}.`
   ],
   ahmadov: [
-    (p1, p2, t) => `${p1} цепко сохраняет мяч и без задержки выводит его на ${p2} — боевой темп держится на высоком уровне!`,
-    (p1, p2, t) => `${p1} диагональю включает ${p2}, и ${t} на кураже идёт вперёд под рев трибун.`
+    (p1, p2, t) => `${p1.nom} цепко сохраняет мяч и без задержки выводит его на ${p2.acc} — боевой темп держится на высоком уровне!`,
+    (p1, p2, t) => `${p1.nom} диагональю включает ${p2.acc}, и ${t.nom} на кураже идёт вперёд под рев трибун.`,
+    (p1, p2) => `Бескомпромиссная борьба: ${p1.nom} продавливает опекуна и находит ${p2.acc} перед штрафной.`,
+    (p1, p2, t) => `${p1.nom} бросает свежие силы в прорыв через ${p2.acc} — давление ${t.gen} заметно усиливается.`,
+    (p1, p2) => `В касание! ${p1.nom} и ${p2.nom} в два паса оставляют за спиной полузащиту соперника!`
   ]
 };
 
@@ -1208,15 +1500,121 @@ export function pickCommentatorPassLine(
   p2: string,
   tName: string,
   oppName: string,
-  rVal: number
+  rVal: number,
+  recentIdxRef?: { last?: number }
 ): string {
   const pool = PASS_TEMPLATES[commentatorId] || GENERIC_PASS_VARIANTS;
-  const fn = pool[Math.floor(rVal * pool.length) % pool.length];
-  return fn(p1, p2, tName, oppName);
+  let idx = Math.floor(rVal * pool.length) % pool.length;
+  if (recentIdxRef && pool.length > 1 && recentIdxRef.last === idx) {
+    idx = (idx + 1) % pool.length;
+  }
+  if (recentIdxRef) recentIdxRef.last = idx;
+  const fn = pool[idx];
+  return fn(packPerson(p1), packPerson(p2), packClub(tName), packClub(oppName));
 }
 
 export function pickRealisticFoulLine(isYellow: boolean, fName: string, vName: string, rVal: number): string {
   const pool = isYellow ? YELLOW_FOUL_TEMPLATES : LIGHT_FOUL_TEMPLATES;
   const fn = pool[Math.floor(rVal * pool.length) % pool.length];
-  return fn(fName, vName);
+  return fn(packPerson(fName), packPerson(vName));
 }
+
+// Non-spoiler vivid fallback templates for key attacking sequences
+const SHOT_STRIKE_VARIANTS: Array<(sh: RuNamesPack, t: RuNamesPack, o: RuNamesPack) => string> = [
+  (sh) => `${sh.nom} смещается с края под рабочую ногу и мощно выстреливает с дуги штрафной!`,
+  (sh) => `Убирает защитника на замахе ${sh.nom} — резкий удар низом в дальний угол!`,
+  (sh, _t, o) => `Подача с фланга, ${sh.nom} выпрыгивает выше всех в штрафной ${o.gen} и бьёт головой под перекладину!`,
+  (sh) => `${sh.nom} подхватывает отскок в полукруге штрафной и в касание запускает мяч под штангу!`,
+  (sh) => `Острый прорыв по центру — ${sh.nom} врывается на ударную позицию и плотно бьёт в угол!`,
+  (sh, t) => `${sh.nom} подрабатывает себе мяч на линии штрафной и наносит хлесткий кручёный удар — замер стадион!`
+];
+
+const SAVE_VARIANTS: Array<(gk: RuNamesPack, sh: RuNamesPack) => string> = [
+  (gk) => `Блестящая реакция ${gk.gen}! В акробатическом броске кончиками пальцев переводит мяч на угловой!`,
+  (gk, sh) => `${gk.nom} складывается в струнку и намертво забирает плотный выстрел ${sh.gen} — аплодисменты трибун!`,
+  (gk) => `Из-под самой перекладины вытаскивает этот мяч ${gk.nom}! Невероятный сейв голкипера!`,
+  (gk, sh) => `${gk.nom} грамотно сократил угол обстрела и отбил удар ${sh.gen} щитком в сторону от ворот!`,
+  (gk) => `Летит мяч в самый угол, но ${gk.nom} каким-то чудом успевает выставить руку и спасает свою команду!`
+];
+
+const GOAL_VARIANTS: Array<(sh: RuNamesPack, gk: RuNamesPack | null, t: RuNamesPack, scTxt: string) => string> = [
+  (sh, gk, t, sc) => `ГОЛ! ${gk ? `${gk.nom} в отчаянном броске тянется к штанге, но не достаёт` : "Вратарь бессилен"} — ${sh.nom} вколачивает мяч в сетку! ${t.nom} забивает, ${sc}!`,
+  (sh, gk, t, sc) => `МЯЧ В СЕТКЕ! ${sh.nom} бьёт в самый угол${gk ? ` — ${gk.nom} лишь взглядом провожает этот удар` : ""}! ${t.nom}: ${sc}!`,
+  (sh, gk, _t, sc) => `ГОООЛ! ${gk ? `Не успел сложиться ${gk.nom}` : "Слишком точно"} — пушечный выстрел ${sh.gen} залетает под перекладину! Счёт ${sc}!`,
+  (sh, gk, t, sc) => `ДА, ЭТО ГОЛ! ${sh.nom} хладнокровно переигрывает ${gk ? gk.acc : "голкипера"} и выводит эмоции трибун на максимум — ${t.nom}, ${sc}!`
+];
+
+const MISS_VARIANTS: Array<(sh: RuNamesPack, gk: RuNamesPack | null) => string> = [
+  (sh) => `Ух, рядом со штангой! Мяч буквально облизывает внешнюю сторону сетки — ${sh.nom} в досаде хватается за голову.`,
+  (sh, gk) => `Выше перекладины! ${gk ? `${gk.nom} уже выдохнул с облегчением, а ` : ""}${sh.nom} явно целился в самую девятку.`,
+  (sh) => `Мяч чуть срезался в последний момент и уходит в сантиметрах от дальней стойки — опаснейший момент для ${sh.gen}!`,
+  (sh, gk) => `Считанные миллиметры мимо створа! ${gk ? `${gk.nom} не успевал к этому мячу, но` : "Но"} удар ${sh.gen} проходит рядом со стойкой.`
+];
+
+const POST_VARIANTS: Array<(sh: RuNamesPack, gk: RuNamesPack | null) => string> = [
+  (sh, gk) => `ШТАНГА! Звон на весь стадион после удара ${sh.gen}${gk ? ` — ${gk.nom} замер на линии` : ""}!`,
+  (sh, gk) => `ПЕРЕКЛАДИНА СПАСАЕТ ВОРОТА! ${sh.nom} сотрясает каркас${gk ? `, ${gk.nom} только провожает отскок взглядом` : ""}!`
+];
+
+const TACKLE_VARIANTS: Array<(t: RuNamesPack, l: RuNamesPack) => string> = [
+  (t, l) => `${t.nom} чисто читает манёвр ${l.gen} и точным подкатом выбивает мяч из-под ног.`,
+  (t, l) => `Грамотная подстраховка: ${t.nom} ставит корпус перед ${l.inst} и без нарушения забирает владение.`,
+  (t, l) => `${t.nom} опережает ${l.acc} на приёме мяча и сразу переводит игру на свободного партнёра.`,
+  (t, l) => `Надёжный отбор от ${t.gen}: вовремя выбрасывает ногу и оставляет ${l.acc} без мяча.`
+];
+
+export function pickFallbackAttackEventText(
+  kind: "shot" | "save" | "goal" | "miss" | "post" | "tackle" | "corner" | "freekick",
+  opts: {
+    p1?: string;
+    p2?: string | null;
+    tName?: string;
+    oppName?: string;
+    isRight?: boolean;
+    scoreText?: string;
+    rVal: number;
+  }
+): string {
+  const r = opts.rVal;
+  const P1 = packPerson(opts.p1 || "");
+  const P2 = opts.p2 ? packPerson(opts.p2) : null;
+  const T = packClub(opts.tName || "");
+  const O = packClub(opts.oppName || "");
+  if (kind === "shot") {
+    const fn = SHOT_STRIKE_VARIANTS[Math.floor(r * SHOT_STRIKE_VARIANTS.length) % SHOT_STRIKE_VARIANTS.length];
+    return fn(P1, T, O);
+  }
+  if (kind === "save") {
+    const fn = SAVE_VARIANTS[Math.floor(r * SAVE_VARIANTS.length) % SAVE_VARIANTS.length];
+    return fn(P1, P2 || P1);
+  }
+  if (kind === "goal") {
+    const fn = GOAL_VARIANTS[Math.floor(r * GOAL_VARIANTS.length) % GOAL_VARIANTS.length];
+    return fn(P1, P2, T, opts.scoreText || "");
+  }
+  if (kind === "miss") {
+    const fn = MISS_VARIANTS[Math.floor(r * MISS_VARIANTS.length) % MISS_VARIANTS.length];
+    return fn(P1, P2);
+  }
+  if (kind === "post") {
+    const fn = POST_VARIANTS[Math.floor(r * POST_VARIANTS.length) % POST_VARIANTS.length];
+    return fn(P1, P2);
+  }
+  if (kind === "tackle") {
+    const fn = TACKLE_VARIANTS[Math.floor(r * TACKLE_VARIANTS.length) % TACKLE_VARIANTS.length];
+    return fn(P1, P2 || P1);
+  }
+  if (kind === "corner") {
+    const sideStr = opts.isRight ? "правого" : "левого";
+    if (opts.p1) {
+      return r < 0.5
+        ? `${P1.nom} направляется к угловому флажку на ${opts.isRight ? "правом" : "левом"} фланге — оборона ${O.gen} разбирает опекунов в штрафной.`
+        : `Опасный угловой с ${sideStr} края готов подавать ${P1.nom} — высокие игроки ${T.gen} уже подтянулись во вратарскую.`;
+    }
+    return `Угловой с ${sideStr} фланга зарабатывает ${T.nom}.`;
+  }
+  return r < 0.5
+    ? `${P1.nom} устанавливает мяч для перспективного штрафного — защитники ${O.gen} выстраивают стенку.`
+    : `Опасный стандарт: ${P1.nom} готовится подать или пробить со штрафного в сторону ворот ${O.gen}.`;
+}
+
